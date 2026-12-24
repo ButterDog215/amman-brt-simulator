@@ -19,6 +19,21 @@ export type RemoteEventName =
 
 export type RemoteFunctionName = "GetBusState" | "GetRouteState"
 
+export type BusStateSnapshot = {
+	BusId: string,
+	FrontDoorOpen: boolean,
+	MiddleDoorOpen: boolean,
+	HeadlightsOn: boolean,
+	InteriorLightsOn: boolean,
+	HazardsOn: boolean,
+	LeftIndicatorOn: boolean,
+	RightIndicatorOn: boolean,
+	ParkingBrakeOn: boolean,
+	KneelActive: boolean,
+	Gear: string,
+	BlinkPhase: boolean,
+}
+
 export type RemoteEventsMap = {
 	BusActionRequest: RemoteEvent,
 	BusDriveInput: RemoteEvent,

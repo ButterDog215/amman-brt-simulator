@@ -28,6 +28,8 @@ export type BusActionId =
 	| "ToggleHeadlights"
 	| "ToggleInteriorLights"
 	| "ToggleHazards"
+	| "LeftIndicator"
+	| "RightIndicator"
 	| "ToggleParkingBrake"
 	| "ToggleKneel"
 	| "ToggleWipers"
@@ -38,15 +40,20 @@ export type BusActionId =
 	| "GearD"
 	| "GearN"
 	| "GearR"
-	| "CycleCameraMode"
+	| "CycleCamera"
+	| "ToggleFreeCam"
+	| "CycleMirrors"
+	| "ToggleTooltips"
 
 export type CameraModeId = "DriverPOV" | "ExteriorOrbit" | "FreeCam"
+
+export type MirrorModeId = "Both" | "RightOnly" | "Off"
 
 export type KeybindEntry = {
 	Action: BusActionId,
 	DefaultKey: Enum.KeyCode,
 	DisplayName: string,
-	Category: "Doors" | "Lights" | "Systems" | "Transmission" | "Camera",
+	Category: "Doors" | "Lights" | "Systems" | "Transmission" | "Camera" | "UI",
 	HoldToActivate: boolean,
 }
 
@@ -218,6 +225,8 @@ local BusConfig = {
 		ToggleHeadlights = "ToggleHeadlights" :: BusActionId,
 		ToggleInteriorLights = "ToggleInteriorLights" :: BusActionId,
 		ToggleHazards = "ToggleHazards" :: BusActionId,
+		LeftIndicator = "LeftIndicator" :: BusActionId,
+		RightIndicator = "RightIndicator" :: BusActionId,
 		ToggleParkingBrake = "ToggleParkingBrake" :: BusActionId,
 		ToggleKneel = "ToggleKneel" :: BusActionId,
 		ToggleWipers = "ToggleWipers" :: BusActionId,
@@ -228,21 +237,24 @@ local BusConfig = {
 		GearD = "GearD" :: BusActionId,
 		GearN = "GearN" :: BusActionId,
 		GearR = "GearR" :: BusActionId,
-		CycleCameraMode = "CycleCameraMode" :: BusActionId,
+		CycleCamera = "CycleCamera" :: BusActionId,
+		ToggleFreeCam = "ToggleFreeCam" :: BusActionId,
+		CycleMirrors = "CycleMirrors" :: BusActionId,
+		ToggleTooltips = "ToggleTooltips" :: BusActionId,
 	}),
 
-	-- Default rebindable keybinds table
+	-- Default rebindable keybinds table (zero collisions; laptop-friendly)
 	Keybinds = table.freeze({
 		ToggleFrontDoor = table.freeze({
 			Action = "ToggleFrontDoor",
-			DefaultKey = Enum.KeyCode.One,
+			DefaultKey = Enum.KeyCode.F,
 			DisplayName = "Front Door",
 			Category = "Doors",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 		ToggleMiddleDoor = table.freeze({
 			Action = "ToggleMiddleDoor",
-			DefaultKey = Enum.KeyCode.Two,
+			DefaultKey = Enum.KeyCode.G,
 			DisplayName = "Middle Door",
 			Category = "Doors",
 			HoldToActivate = false,
@@ -264,7 +276,21 @@ local BusConfig = {
 		ToggleHazards = table.freeze({
 			Action = "ToggleHazards",
 			DefaultKey = Enum.KeyCode.X,
-			DisplayName = "Hazard Lights",
+			DisplayName = "Hazards",
+			Category = "Lights",
+			HoldToActivate = false,
+		}) :: KeybindEntry,
+		LeftIndicator = table.freeze({
+			Action = "LeftIndicator",
+			DefaultKey = Enum.KeyCode.Q,
+			DisplayName = "Left Indicator",
+			Category = "Lights",
+			HoldToActivate = false,
+		}) :: KeybindEntry,
+		RightIndicator = table.freeze({
+			Action = "RightIndicator",
+			DefaultKey = Enum.KeyCode.E,
+			DisplayName = "Right Indicator",
 			Category = "Lights",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
@@ -284,67 +310,114 @@ local BusConfig = {
 		}) :: KeybindEntry,
 		ToggleWipers = table.freeze({
 			Action = "ToggleWipers",
-			DefaultKey = Enum.KeyCode.V,
+			DefaultKey = Enum.KeyCode.T,
 			DisplayName = "Wipers",
 			Category = "Systems",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 		Horn = table.freeze({
 			Action = "Horn",
-			DefaultKey = Enum.KeyCode.H,
+			DefaultKey = Enum.KeyCode.B,
 			DisplayName = "Horn",
 			Category = "Systems",
 			HoldToActivate = true,
 		}) :: KeybindEntry,
 		Gear1 = table.freeze({
 			Action = "Gear1",
-			DefaultKey = Enum.KeyCode.KeypadOne,
+			DefaultKey = Enum.KeyCode.One,
 			DisplayName = "Gear 1",
 			Category = "Transmission",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 		Gear2 = table.freeze({
 			Action = "Gear2",
-			DefaultKey = Enum.KeyCode.KeypadTwo,
+			DefaultKey = Enum.KeyCode.Two,
 			DisplayName = "Gear 2",
 			Category = "Transmission",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 		Gear3 = table.freeze({
 			Action = "Gear3",
-			DefaultKey = Enum.KeyCode.KeypadThree,
+			DefaultKey = Enum.KeyCode.Three,
 			DisplayName = "Gear 3",
 			Category = "Transmission",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 		GearD = table.freeze({
 			Action = "GearD",
-			DefaultKey = Enum.KeyCode.E,
+			DefaultKey = Enum.KeyCode.Four,
 			DisplayName = "Drive (D)",
 			Category = "Transmission",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 		GearN = table.freeze({
 			Action = "GearN",
-			DefaultKey = Enum.KeyCode.Q,
+			DefaultKey = Enum.KeyCode.Five,
 			DisplayName = "Neutral (N)",
 			Category = "Transmission",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 		GearR = table.freeze({
 			Action = "GearR",
-			DefaultKey = Enum.KeyCode.R,
+			DefaultKey = Enum.KeyCode.Six,
 			DisplayName = "Reverse (R)",
 			Category = "Transmission",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
-		CycleCameraMode = table.freeze({
-			Action = "CycleCameraMode",
+		CycleCamera = table.freeze({
+			Action = "CycleCamera",
 			DefaultKey = Enum.KeyCode.C,
-			DisplayName = "Switch Camera",
+			DisplayName = "Cycle Camera",
 			Category = "Camera",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
+		ToggleFreeCam = table.freeze({
+			Action = "ToggleFreeCam",
+			DefaultKey = Enum.KeyCode.V,
+			DisplayName = "Toggle FreeCam",
+			Category = "Camera",
+			HoldToActivate = false,
+		}) :: KeybindEntry,
+		CycleMirrors = table.freeze({
+			Action = "CycleMirrors",
+			DefaultKey = Enum.KeyCode.M,
+			DisplayName = "Cycle Mirrors",
+			Category = "UI",
+			HoldToActivate = false,
+		}) :: KeybindEntry,
+		ToggleTooltips = table.freeze({
+			Action = "ToggleTooltips",
+			DefaultKey = Enum.KeyCode.H,
+			DisplayName = "Toggle Tooltips",
+			Category = "UI",
+			HoldToActivate = false,
+		}) :: KeybindEntry,
+	}),
+
+	-- MSFS-style cockpit interaction & synchronized lamp blink constants
+	Cockpit = table.freeze({
+		SwitchTag = "CockpitSwitch",
+		ActionAttribute = "ActionId",
+		MaxInteractDistanceStuds = 16.0,
+		IndicatorBlinkHz = 1.5,
+	}),
+
+	-- ETS2-style 30 FPS side mirror ViewportFrame overlay settings
+	Mirrors = table.freeze({
+		RefreshRateHz = 30,
+		RefreshInterval = 1 / 30,
+		DefaultMode = "Both" :: MirrorModeId,
+		ModeOrder = table.freeze({ "Both", "RightOnly", "Off" } :: { MirrorModeId }),
+		LeftFov = 52,
+		RightFov = 58,
+		LeftAnchorOffset = Vector3.new(-m2s(1.42), m2s(2.12), -m2s(5.85)),
+		RightAnchorOffset = Vector3.new(m2s(1.42), m2s(2.12), -m2s(5.85)),
+		LeftCameraPitchDeg = -6,
+		LeftCameraYawDeg = 172,
+		RightCameraPitchDeg = -7,
+		RightCameraYawDeg = -170,
+		OverlayWidthPx = 230,
+		OverlayHeightPx = 148,
 	}),
 
 	-- Exactly 3 camera modes with smooth scroll-wheel zoom limits
@@ -360,6 +433,7 @@ local BusConfig = {
 				RightClickFreelook = true,
 				HideLocalDriver = true, -- No visible 1st-person hands
 				LockBusDrivingInputs = false,
+				EyeOffsetFromSeat = Vector3.new(0, 1.95, -0.1),
 				DefaultFov = 70,
 				MinFov = 38,
 				MaxFov = 85,
@@ -382,13 +456,16 @@ local BusConfig = {
 				ScrollDistanceStepStuds = m2s(1.5),
 				MinPitchDeg = -10,
 				MaxPitchDeg = 65,
+				AutoChaseReturnSpeed = 2.6,
+				AutoChaseMinSpeedStuds = 2.0,
+				AutoChaseDelaySec = 1.2,
 			}),
 			FreeCam = table.freeze({
 				Id = "FreeCam" :: CameraModeId,
 				FreeCursor = false,
 				RightClickFreelook = true,
 				HideLocalDriver = false,
-				LockBusDrivingInputs = true, -- WASD flies camera; bus driving inputs locked
+				LockBusDrivingInputs = true, -- WASD/Q/E flies camera; bus driving/switch inputs locked
 				DefaultFov = 70,
 				MinFov = 30,
 				MaxFov = 95,

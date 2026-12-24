@@ -14,6 +14,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local TestPadBuilder = require(Shared:WaitForChild("TestPadBuilder"))
+local GrayboxBusBuilder = require(script.Parent:WaitForChild("GrayboxBusBuilder"))
+local BusStateController = require(script.Parent:WaitForChild("BusStateController"))
 
 local function ensureCollisionGroup(groupName: string)
 	if not PhysicsService:IsCollisionGroupRegistered(groupName) then
@@ -89,9 +91,12 @@ Remotes.InitServer()
 -- 2. Register collision groups
 setupCollisionGroups()
 
--- 3. Build Kent C Proving Ground if flat test pad is enabled
+-- 3. Build Kent C Proving Ground and 1:1 stationary graybox test bus when flat test pad is enabled
 if GameConfig.UseFlatTestPad then
 	TestPadBuilder.Build()
+	local grayboxBus = GrayboxBusBuilder.Build("KentC_Test_01")
+	BusStateController.Start()
+	BusStateController.RegisterBus(grayboxBus)
 end
 
 -- 4. Hook player avatar scaling & collision groups

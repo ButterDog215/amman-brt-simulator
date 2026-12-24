@@ -206,16 +206,17 @@ local function buildMockBrtStation(root: Folder, origin: Vector3)
 		false
 	)
 
-	-- Red dedicated BRT lane painted flush on the asphalt alongside the platform
+	-- Red dedicated BRT lane raised cleanly above asphalt to eliminate z-fighting/bleed
 	local laneLength = m2s(95.0)
 	local laneWidth = m2s(3.8)
 	local laneCenterZ = stationCenter.Z - platformWidth / 2 - laneWidth / 2 - m2s(0.12)
-	local paintThickness = 0.03
+	local laneThickness = 0.08
+	local lineThickness = laneThickness + 0.015
 
 	createPart(
 		"RedBrtLane",
-		Vector3.new(laneLength, paintThickness, laneWidth),
-		CFrame.new(Vector3.new(origin.X, origin.Y + paintThickness / 2, laneCenterZ)),
+		Vector3.new(laneLength, laneThickness, laneWidth),
+		CFrame.new(Vector3.new(origin.X, origin.Y + laneThickness / 2, laneCenterZ)),
 		COLOR_BRT_RED_LANE,
 		Enum.Material.Asphalt,
 		stationFolder,
@@ -226,8 +227,8 @@ local function buildMockBrtStation(root: Folder, origin: Vector3)
 	local lineWidth = m2s(0.16)
 	createPart(
 		"BrtLaneOuterLine",
-		Vector3.new(laneLength, paintThickness + 0.01, lineWidth),
-		CFrame.new(Vector3.new(origin.X, origin.Y + (paintThickness + 0.01) / 2, laneCenterZ - laneWidth / 2)),
+		Vector3.new(laneLength, lineThickness, lineWidth),
+		CFrame.new(Vector3.new(origin.X, origin.Y + lineThickness / 2, laneCenterZ - laneWidth / 2)),
 		COLOR_PAINT_WHITE,
 		Enum.Material.SmoothPlastic,
 		stationFolder,
@@ -239,8 +240,8 @@ local function buildMockBrtStation(root: Folder, origin: Vector3)
 	for _, sign in ipairs({ -1, 1 }) do
 		createPart(
 			if sign == -1 then "StopBayRearMarker" else "StopBayFrontMarker",
-			Vector3.new(m2s(0.25), paintThickness + 0.01, laneWidth - m2s(0.3)),
-			CFrame.new(Vector3.new(origin.X + sign * (busLength / 2), origin.Y + (paintThickness + 0.01) / 2, laneCenterZ)),
+			Vector3.new(m2s(0.25), lineThickness, laneWidth - m2s(0.3)),
+			CFrame.new(Vector3.new(origin.X + sign * (busLength / 2), origin.Y + lineThickness / 2, laneCenterZ)),
 			COLOR_SAFETY_YELLOW,
 			Enum.Material.SmoothPlastic,
 			stationFolder,
