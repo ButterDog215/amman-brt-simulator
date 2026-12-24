@@ -6,3 +6,7 @@ build.rbxlx
 assets/raw/
 .DS_Store
 Thumbs.db
+backups/
+.vscode/
+*.blend
+*.blend1
