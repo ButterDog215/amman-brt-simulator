@@ -21,10 +21,14 @@
    Changed: <file1, file2>
    Verified: <rojo build / test result>
    Next/Blocker: <none or 1-line note>
-10. **Git Hygiene & Permanent Auto-Commit Rule:**
+10. **Git Hygiene, Auto-Push & Backup Rule:**
     - Run `git status` before starting any task so unrelated changes never get mixed.
-    - Immediately after finishing any single feature, chunk pass, script, or bugfix, run `git add -A` and `git commit -m "<type>(<scope>): <short imperative summary>"` automatically without asking.
-    - Never commit `build.rbxlx`, and never force-push or amend commits unless explicitly instructed.
-    - Pre-commit checks: all modified/new `.luau` files start with `--!strict`, stay strictly <= 800 lines, register remotes only in `src/shared/Remotes.luau`, and store constants in `GameConfig.luau`, `BusConfig.luau`, or `RouteConfig.luau`.
-    - End every response with the short commit hash and commit message created.
+    - Before committing, verify: `rojo build -o build.rbxlx` succeeds, all modified/new `.luau` files start with `--!strict`, stay strictly <= 800 lines, register remotes only in `src/shared/Remotes.luau`, and store constants in `GameConfig.luau`, `BusConfig.luau`, or `RouteConfig.luau`. Never commit `build.rbxlx`, `backups/`, secrets, or files > 25 MB.
+    - Immediately after finishing any single feature, chunk pass, script, or bugfix, run all of these automatically without asking:
+      1. `git add -A`
+      2. `git commit -m "<type>(<scope>): <short imperative summary>"`
+      3. `git push origin main`
+    - **Milestone Backups:** Whenever a milestone or sub-milestone completes (e.g., `M0.1`, `M1.1`), also create an annotated Git restore tag (`git tag -a backup/<milestone>-<YYYYMMDD> -m "Backup <milestone>"` + `git push origin --tags`) and copy `build.rbxlx` to `backups/build-<milestone>-<YYYYMMDD-HHMM>.rbxlx` (local-only, gitignored).
+    - Never force-push (`--force`) or amend pushed commits unless explicitly instructed. If `git push` fails (e.g., network/auth issue), keep the local commit and report the push error in `Next/Blocker`.
+    - End every response with the short commit hash, commit message, and push status (`pushed to origin/main` or error).
 11. **Locked UI Theme (`src/client/UiTheme.luau`):** `src/client/UiTheme.luau` is the locked Amman BRT theme (BRT crimson, clean limestone white, cockpit charcoal, amber LED, Kentkart teal, safety yellow, and flat 2D keycap helpers). All HUDs, prompts, menus, and toasts MUST use it.
