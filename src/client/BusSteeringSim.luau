@@ -27,7 +27,8 @@ export type SteeringState = {
 
 export type SteeringStepInput = {
 	Dt: number,
-	SteerInput: number, -- -1 (left), 0 (none), +1 (right)
+	SteerInput: number, -- Keyboard: -1 (left), 0 (none), +1 (right)
+	AnalogSteerTarget: number?, -- Gamepad Thumbstick1 curved X in [-1, +1]
 	ForwardSpeedKmh: number, -- Signed forward speed (+ forward, - reverse)
 }
 
@@ -93,18 +94,29 @@ function BusSteeringSim.Step(state: SteeringState, input: SteeringStepInput): St
 	local chassisCfg = BusConfig.Chassis
 	local dt = input.Dt
 	local steerInput = input.SteerInput
+	local analogTarget = input.AnalogSteerTarget or 0
 	local absSpeedKmh = math.abs(input.ForwardSpeedKmh)
+
+	-- Speed-dependent multi-turn wheel rate (~1.35s center-to-lock at low speed, ~0.42x at highway speed)
+	local baseRate = 1 / math.max(chassisCfg.SteerLowSpeedFullLockSec, 0.2)
+	local rateSpan = math.max(chassisCfg.SteerTurnRateSpeedMaxKmh - chassisCfg.SteerTurnRateSpeedStartKmh, 1)
+	local rateFrac = math.clamp((absSpeedKmh - chassisCfg.SteerTurnRateSpeedStartKmh) / rateSpan, 0, 1)
+	local turnRate = baseRate * (1 - (1 - chassisCfg.SteerTurnRateHighSpeedScale) * rateFrac)
 
 	if math.abs(steerInput) > 0.01 then
 		state.CenteringActive = false
-
-		-- Speed-dependent multi-turn wheel rate (~1.35s center-to-lock at low speed, ~0.42x at highway speed)
-		local baseRate = 1 / math.max(chassisCfg.SteerLowSpeedFullLockSec, 0.2)
-		local rateSpan = math.max(chassisCfg.SteerTurnRateSpeedMaxKmh - chassisCfg.SteerTurnRateSpeedStartKmh, 1)
-		local rateFrac = math.clamp((absSpeedKmh - chassisCfg.SteerTurnRateSpeedStartKmh) / rateSpan, 0, 1)
-		local turnRate = baseRate * (1 - (1 - chassisCfg.SteerTurnRateHighSpeedScale) * rateFrac)
-
 		state.SteerPos = math.clamp(state.SteerPos + math.sign(steerInput) * turnRate * dt, -1, 1)
+	elseif math.abs(analogTarget) > 0.005 then
+		-- Analog thumbstick moves SteerPos smoothly toward target angle within speed-sensitive rate limits
+		state.CenteringActive = false
+		local target = math.clamp(analogTarget, -1, 1)
+		local diff = target - state.SteerPos
+		local maxStep = turnRate * dt
+		if math.abs(diff) <= maxStep then
+			state.SteerPos = target
+		else
+			state.SteerPos = math.clamp(state.SteerPos + math.sign(diff) * maxStep, -1, 1)
+		end
 	elseif state.CenteringActive then
 		-- Smooth manual quick-center (triggered only by CenterSteering keybind)
 		local step = chassisCfg.SteerQuickCenterRate * dt

@@ -330,6 +330,53 @@ local function findActionForKey(keyCode: Enum.KeyCode): BusActionId?
 	return nil
 end
 
+local function applyTriggerDeadzone(raw: number, deadzone: number): number
+	if raw <= deadzone then
+		return 0
+	end
+	return math.clamp((raw - deadzone) / math.max(1 - deadzone, 1e-4), 0, 1)
+end
+
+local function applyStickCurve(rawX: number, deadzone: number, exponent: number): number
+	local absX = math.abs(rawX)
+	if absX <= deadzone then
+		return 0
+	end
+	local norm = math.clamp((absX - deadzone) / math.max(1 - deadzone, 1e-4), 0, 1)
+	return math.sign(rawX) * (norm ^ exponent)
+end
+
+function BusInputRouter.ReadGamepadAxes(): (number, number, number)
+	if not UserInputService:GetGamepadConnected(Enum.UserInputType.Gamepad1) then
+		return 0, 0, 0
+	end
+
+	local gpCfg = BusConfig.Gamepad
+	local ok, states = pcall(function()
+		return UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)
+	end)
+	if not ok or typeof(states) ~= "table" then
+		return 0, 0, 0
+	end
+
+	local throttle = 0
+	local brake = 0
+	local steer = 0
+
+	for _, inputObj in ipairs(states) do
+		local kc = inputObj.KeyCode
+		if kc == Enum.KeyCode.ButtonR2 then
+			throttle = applyTriggerDeadzone(inputObj.Position.Z, gpCfg.TriggerDeadzone)
+		elseif kc == Enum.KeyCode.ButtonL2 then
+			brake = applyTriggerDeadzone(inputObj.Position.Z, gpCfg.TriggerDeadzone)
+		elseif kc == Enum.KeyCode.Thumbstick1 then
+			steer = applyStickCurve(inputObj.Position.X, gpCfg.ThumbstickDeadzone, gpCfg.ThumbstickCurveExponent)
+		end
+	end
+
+	return throttle, brake, steer
+end
+
 function BusInputRouter.Start()
 	if started then
 		return
@@ -345,6 +392,20 @@ function BusInputRouter.Start()
 		if gameProcessed or not isSeated then
 			return
 		end
+
+		local inFreeCam = if isFreeCamFn then isFreeCamFn() else false
+
+		if input.UserInputType == Enum.UserInputType.Gamepad1 then
+			if inFreeCam then
+				return
+			end
+			local gpAction = (BusConfig.Gamepad.Bindings :: { [Enum.KeyCode]: BusActionId })[input.KeyCode]
+			if gpAction then
+				BusInputRouter.TriggerAction(gpAction)
+			end
+			return
+		end
+
 		if input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return
 		end
@@ -355,7 +416,6 @@ function BusInputRouter.Start()
 		end
 
 		-- Block all bus driving/indicator/switch keybinds while FreeCam is active
-		local inFreeCam = if isFreeCamFn then isFreeCamFn() else false
 		if inFreeCam and not FREECAM_ALLOWED_ACTIONS[actionId] then
 			return
 		end

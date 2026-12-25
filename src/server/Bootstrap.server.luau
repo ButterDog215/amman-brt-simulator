@@ -21,6 +21,7 @@ local BusChassisBuilder = require(script.Parent:WaitForChild("BusChassisBuilder"
 local GrayboxBusBuilder = require(script.Parent:WaitForChild("GrayboxBusBuilder"))
 local BusStateController = require(script.Parent:WaitForChild("BusStateController"))
 local BusPhysicsServer = require(script.Parent:WaitForChild("BusPhysicsServer"))
+local PlayerSettingsServer = require(script.Parent:WaitForChild("PlayerSettingsServer"))
 
 local function ensureCollisionGroup(groupName: string)
 	if not PhysicsService:IsCollisionGroupRegistered(groupName) then
@@ -112,8 +113,9 @@ local function onPlayerAdded(player: Player)
 	end
 end
 
--- 1. Initialize centralized remotes
+-- 1. Initialize centralized remotes & player settings persistence
 Remotes.InitServer()
+PlayerSettingsServer.Start()
 
 -- 2. Register collision groups
 setupCollisionGroups()

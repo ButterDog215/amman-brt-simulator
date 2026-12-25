@@ -45,6 +45,8 @@ local povYawRad = 0
 local povPitchRad = math.rad(-8)
 local povTargetFov = BusConfig.Camera.Modes.DriverPOV.DefaultFov
 local povCurrentFov = povTargetFov
+local seatOffsetY = BusConfig.Camera.SeatAdjust.DefaultYStuds
+local seatOffsetZ = BusConfig.Camera.SeatAdjust.DefaultZStuds
 
 -- ExteriorOrbit state
 local orbitYawRad = 0
@@ -128,6 +130,16 @@ end
 
 function CameraController.IsRightClickLooking(): boolean
 	return rmbHeld
+end
+
+function CameraController.SetSeatOffset(seatY: number, seatZ: number)
+	local bounds = BusConfig.Camera.SeatAdjust
+	seatOffsetY = math.clamp(seatY, bounds.MinYStuds, bounds.MaxYStuds)
+	seatOffsetZ = math.clamp(seatZ, bounds.MinZStuds, bounds.MaxZStuds)
+end
+
+function CameraController.GetSeatOffset(): (number, number)
+	return seatOffsetY, seatOffsetZ
 end
 
 function CameraController.CycleMode()
@@ -221,7 +233,8 @@ local function updateDriverPOV(camera: Camera, dt: number)
 	local alpha = 1 - math.exp(-BusConfig.Camera.ZoomSmoothness * dt)
 	povCurrentFov = povCurrentFov + (povTargetFov - povCurrentFov) * alpha
 
-	local eyeCF = seat.CFrame * CFrame.new(cfg.EyeOffsetFromSeat)
+	local eyeOffset = cfg.EyeOffsetFromSeat + Vector3.new(0, seatOffsetY, -seatOffsetZ)
+	local eyeCF = seat.CFrame * CFrame.new(eyeOffset)
 	camera.CFrame = eyeCF * CFrame.Angles(0, povYawRad, 0) * CFrame.Angles(povPitchRad, 0, 0)
 	camera.FieldOfView = povCurrentFov
 end

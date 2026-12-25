@@ -43,6 +43,7 @@ local tooltipKeycapLabel: TextLabel? = nil
 local statusBar: Frame? = nil
 local camModeLabel: TextLabel? = nil
 local mirrorModeLabel: TextLabel? = nil
+local seatAdjustButton: TextButton? = nil
 local tooltipToggleButton: TextButton? = nil
 
 local currentCameraMode: CameraModeId = BusConfig.Camera.DefaultMode
@@ -62,6 +63,13 @@ local function updateStatusBarVisuals()
 	if mirrorModeLabel then
 		local mirKey = BusInputRouter.GetKeyLabelForAction("CycleMirrors")
 		mirrorModeLabel.Text = `MIR: {currentMirrorMode} [{mirKey}]`
+	end
+	if seatAdjustButton then
+		local seatKey = BusInputRouter.GetKeyLabelForAction("ToggleSeatAdjust")
+		seatAdjustButton.Text = `SEAT [{seatKey}]`
+		seatAdjustButton.TextColor3 = if currentCameraMode == "DriverPOV"
+			then UiTheme.Colors.TextDark
+			else UiTheme.Colors.FrostedMutedText
 	end
 	if tooltipToggleButton then
 		local tipKey = BusInputRouter.GetKeyLabelForAction("ToggleTooltips")
@@ -204,13 +212,30 @@ local function buildUi()
 	mirLbl.Parent = bar
 	mirrorModeLabel = mirLbl
 
+	local seatBtn = Instance.new("TextButton")
+	seatBtn.Name = "SeatAdjustHint"
+	seatBtn.BackgroundTransparency = 1
+	seatBtn.AutoButtonColor = false
+	seatBtn.AutomaticSize = Enum.AutomaticSize.XY
+	seatBtn.Size = UDim2.fromOffset(0, 16)
+	seatBtn.LayoutOrder = 3
+	UiTheme.ApplyTextStyle(seatBtn, UiTheme.Typography.Caption)
+	seatBtn.Font = Enum.Font.GothamMedium
+	seatBtn.TextColor3 = UiTheme.Colors.TextDark
+	seatBtn.Parent = bar
+	seatAdjustButton = seatBtn
+
+	seatBtn.Activated:Connect(function()
+		BusInputRouter.TriggerAction("ToggleSeatAdjust")
+	end)
+
 	local tipBtn = Instance.new("TextButton")
 	tipBtn.Name = "TooltipToggle"
 	tipBtn.BackgroundTransparency = 1
 	tipBtn.AutoButtonColor = false
 	tipBtn.AutomaticSize = Enum.AutomaticSize.XY
 	tipBtn.Size = UDim2.fromOffset(0, 16)
-	tipBtn.LayoutOrder = 3
+	tipBtn.LayoutOrder = 4
 	UiTheme.ApplyTextStyle(tipBtn, UiTheme.Typography.Caption)
 	tipBtn.Font = Enum.Font.GothamBold
 	tipBtn.TextColor3 = UiTheme.Colors.TextDark

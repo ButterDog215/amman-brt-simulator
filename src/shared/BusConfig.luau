@@ -57,6 +57,7 @@ export type BusActionId =
 	| "CycleMirrors"
 	| "ToggleTooltips"
 	| "CenterSteering"
+	| "ToggleSeatAdjust"
 
 export type CameraModeId = "DriverPOV" | "ExteriorOrbit" | "FreeCam"
 
@@ -231,6 +232,12 @@ local BusConfig = {
 		ServiceBrakeDrainPerPressBar = 0.14,
 		ServiceBrakeDrainPerSecBar = 0.36,
 		ParkingBrakeReleaseDrainBar = 0.25,
+		KeyboardBrakeInitialBite = 0.18,
+		KeyboardBrakeRampSeconds = 0.75,
+		KeyboardBrakeReleaseSeconds = 0.16,
+		KeyboardBrakeCurveExponent = 1.65,
+		BrakeLampThreshold = 0.05,
+		GentleStopHoldDamping = 10.0,
 		MaxServiceBrakeTorque = 58000,
 		ParkingBrakeTorque = 110000,
 		DoorInterlockHoldTorque = 90000,
@@ -399,6 +406,7 @@ local BusConfig = {
 		CycleMirrors = "CycleMirrors" :: BusActionId,
 		ToggleTooltips = "ToggleTooltips" :: BusActionId,
 		CenterSteering = "CenterSteering" :: BusActionId,
+		ToggleSeatAdjust = "ToggleSeatAdjust" :: BusActionId,
 	}),
 
 	-- Default rebindable keybinds table (zero collisions; laptop-friendly)
@@ -557,6 +565,26 @@ local BusConfig = {
 			Category = "Systems",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
+		ToggleSeatAdjust = table.freeze({
+			Action = "ToggleSeatAdjust",
+			DefaultKey = Enum.KeyCode.O,
+			DisplayName = "Seat Adjust",
+			Category = "Camera",
+			HoldToActivate = false,
+		}) :: KeybindEntry,
+	}),
+
+	-- Plug-and-play Gamepad1 analog tuning & convenience bindings
+	Gamepad = table.freeze({
+		TriggerDeadzone = 0.05,
+		ThumbstickDeadzone = 0.10,
+		ThumbstickCurveExponent = 1.6,
+		Bindings = table.freeze({
+			[Enum.KeyCode.ButtonL1] = "LeftIndicator" :: BusActionId,
+			[Enum.KeyCode.ButtonR1] = "RightIndicator" :: BusActionId,
+			[Enum.KeyCode.ButtonY] = "CycleCamera" :: BusActionId,
+			[Enum.KeyCode.ButtonB] = "ToggleParkingBrake" :: BusActionId,
+		}),
 	}),
 
 	-- MSFS-style cockpit interaction & synchronized lamp blink constants
@@ -590,6 +618,15 @@ local BusConfig = {
 		DefaultMode = "DriverPOV" :: CameraModeId,
 		ModeOrder = table.freeze({ "DriverPOV", "ExteriorOrbit", "FreeCam" } :: { CameraModeId }),
 		ZoomSmoothness = 12.0,
+		SeatAdjust = table.freeze({
+			MinYStuds = -0.35, -- ~-10 cm
+			MaxYStuds = 0.40, -- ~+11 cm
+			MinZStuds = -0.45, -- ~-13 cm (back)
+			MaxZStuds = 0.45, -- ~+13 cm (forward)
+			StepStuds = 0.01 / GameConfig.METERS_PER_STUD, -- 1 cm per click
+			DefaultYStuds = 0,
+			DefaultZStuds = 0,
+		}),
 
 		Modes = table.freeze({
 			DriverPOV = table.freeze({

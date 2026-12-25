@@ -17,6 +17,7 @@ local BusConfig = require(Shared:WaitForChild("BusConfig"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
+local BusInputRouter = require(script.Parent:WaitForChild("BusInputRouter"))
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local BusDrivetrainSim = require(script.Parent:WaitForChild("BusDrivetrainSim"))
 local BusSteeringSim = require(script.Parent:WaitForChild("BusSteeringSim"))
@@ -104,6 +105,7 @@ local emergencyAirLock = false
 local wasBraking = false
 local currentBraking = false
 local currentSpeedKmh = 0
+local arrowKeysSuppressed = false
 local drivetrainState = BusDrivetrainSim.CreateState()
 local steeringState = BusSteeringSim.CreateState()
 local syncAccum = 0
@@ -246,25 +248,42 @@ local function ensureCalibration(root: BasePart): SuspensionCalibration?
 	return cal
 end
 
-local function readDriverInputs(): (number, number, number)
+local function readDriverInputs(): (number, boolean, number, number, number)
 	if not isSeated or CameraController.IsFreeCam() or UserInputService:GetFocusedTextBox() ~= nil then
-		return 0, 0, 0
+		return 0, false, 0, 0, 0
 	end
-	local throttle = if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then 1 else 0
+	local allowArrows = not arrowKeysSuppressed
+	local kbThrottle = if UserInputService:IsKeyDown(Enum.KeyCode.W)
+			or (allowArrows and UserInputService:IsKeyDown(Enum.KeyCode.Up))
+		then 1
+		else 0
 	-- S / Down is strictly 4-wheel service braking (NEVER auto-reverses)
-	local brake = if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then 1 else 0
-	local steer = (if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then 1 else 0)
-		- (if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then 1 else 0)
-	return throttle, brake, steer
+	local kbBrakePressed = UserInputService:IsKeyDown(Enum.KeyCode.S)
+		or (allowArrows and UserInputService:IsKeyDown(Enum.KeyCode.Down))
+	local kbSteer = (
+		if UserInputService:IsKeyDown(Enum.KeyCode.D)
+			or (allowArrows and UserInputService:IsKeyDown(Enum.KeyCode.Right))
+		then 1
+		else 0
+	) - (
+		if UserInputService:IsKeyDown(Enum.KeyCode.A)
+			or (allowArrows and UserInputService:IsKeyDown(Enum.KeyCode.Left))
+		then 1
+		else 0
+	)
+
+	local gpThrottle, gpBrake, gpSteer = BusInputRouter.ReadGamepadAxes()
+	local throttle = math.max(kbThrottle, gpThrottle)
+	return throttle, kbBrakePressed, gpBrake, kbSteer, gpSteer
 end
 
-local function stepAirPressure(isServiceBraking: boolean, dt: number)
+local function stepAirPressure(brakePressure: number, isServiceBraking: boolean, dt: number)
 	local airCfg = BusConfig.AirBrakes
 	if isServiceBraking and not wasBraking then
-		airPressureBar = math.max(0, airPressureBar - airCfg.ServiceBrakeDrainPerPressBar)
+		airPressureBar = math.max(0, airPressureBar - airCfg.ServiceBrakeDrainPerPressBar * brakePressure)
 	end
 	if isServiceBraking then
-		airPressureBar = math.max(0, airPressureBar - airCfg.ServiceBrakeDrainPerSecBar * dt)
+		airPressureBar = math.max(0, airPressureBar - airCfg.ServiceBrakeDrainPerSecBar * brakePressure * dt)
 	elseif airPressureBar < airCfg.NormalTargetBar then
 		airPressureBar = math.min(airCfg.NormalTargetBar, airPressureBar + airCfg.CompressorFillRateBarPerSec * dt)
 	end
@@ -297,7 +316,7 @@ local function stepPreSimulation(rawDt: number)
 		return
 	end
 
-	local throttleInput, brakeInput, steerInput = readDriverInputs()
+	local throttleInput, kbBrakePressed, analogBrakeInput, kbSteerInput, analogSteerInput = readDriverInputs()
 	local gearId: string = if latestState then latestState.Gear else (bus:GetAttribute("Gear") :: string? or "N")
 	local parkingBrakeOn: boolean = if latestState then latestState.ParkingBrakeOn else (bus:GetAttribute("ParkingBrakeOn") == true)
 	local doorInterlock: boolean = if latestState then (latestState.FrontDoorOpen or latestState.MiddleDoorOpen) else (bus:GetAttribute("DoorInterlockActive") == true)
@@ -310,10 +329,16 @@ local function stepPreSimulation(rawDt: number)
 	local forwardSpeedKmh = speedMps * 3.6
 	currentSpeedKmh = math.abs(forwardSpeedKmh)
 
-	local isServiceBraking = brakeInput > 0.05
-	stepAirPressure(isServiceBraking, dt)
+	local brakePressure = BusDrivetrainSim.StepBrakePressure(drivetrainState, kbBrakePressed, analogBrakeInput, dt)
+	local isServiceBraking = brakePressure > airCfg.BrakeLampThreshold
+	stepAirPressure(brakePressure, isServiceBraking, dt)
 
-	BusSteeringSim.Step(steeringState, { Dt = dt, SteerInput = steerInput, ForwardSpeedKmh = forwardSpeedKmh })
+	BusSteeringSim.Step(steeringState, {
+		Dt = dt,
+		SteerInput = kbSteerInput,
+		AnalogSteerTarget = analogSteerInput,
+		ForwardSpeedKmh = forwardSpeedKmh,
+	})
 	runtime.FL.SteerRad, runtime.FR.SteerRad, runtime.RL.SteerRad, runtime.RR.SteerRad = steeringState.SteerFLRad, steeringState.SteerFRRad, 0, 0
 
 	local kneelStep = dt / math.max(suspCfg.KneelTransitionSeconds, 0.2)
@@ -399,10 +424,13 @@ local function stepPreSimulation(rawDt: number)
 	local effectiveThrottle = if blockedByInterlock or isServiceBraking then 0 else throttleInput
 	currentBraking = isServiceBraking
 
-	local staticHoldActive = parkingBrakeOn
+	local hardHoldActive = parkingBrakeOn
 		or emergencyAirLock
 		or (chassisCfg.DoorOpenThrottleInterlock and doorInterlock)
-		or (isServiceBraking and currentSpeedKmh < chassisCfg.StaticHoldSpeedThresholdKmh)
+	local gentleBrakeHold = not hardHoldActive
+		and isServiceBraking
+		and currentSpeedKmh < chassisCfg.StaticHoldSpeedThresholdKmh
+	local staticHoldActive = hardHoldActive or gentleBrakeHold
 
 	local groundedCount, groundedRearCount, groundedMass = 0, 0, 0
 	for _, corner in ipairs(CORNERS) do
@@ -465,7 +493,13 @@ local function stepPreSimulation(rawDt: number)
 		local fLong, fLat = 0, 0
 
 		if staticHoldActive then
-			fLong = mCorner * cal.Gravity * fwdAxis.Y - vFwd * mCorner * holdGain
+			local activeHoldGain = if gentleBrakeHold
+				then math.min(
+					airCfg.GentleStopHoldDamping * math.clamp(brakePressure / 0.45, 0.35, 1.0),
+					holdGain
+				)
+				else holdGain
+			fLong = mCorner * cal.Gravity * fwdAxis.Y - vFwd * mCorner * activeHoldGain
 			fLat = mCorner * cal.Gravity * rightAxis.Y - vLat * mCorner * holdGain
 			local maxHold = chassisCfg.StaticHoldFrictionCoeff * rt.NormalForce
 			local horizMag = math.sqrt(fLong * fLong + fLat * fLat)
@@ -481,7 +515,7 @@ local function stepPreSimulation(rawDt: number)
 			local slopeLongComp = slopeCompTotal * massShare
 			local maxStopLong = (math.abs(vFwd) * mCorner / dt) * 0.85
 			if isServiceBraking then
-				local brakeDecelStuds = (chassisCfg.ServiceBrakeDecelMps2 / metersPerStud) * brakeInput * brakeFactor
+				local brakeDecelStuds = (chassisCfg.ServiceBrakeDecelMps2 / metersPerStud) * brakePressure * brakeFactor
 				fLong = slopeLongComp - math.sign(vFwd) * math.min(mCorner * brakeDecelStuds, maxStopLong)
 			else
 				fLong = slopeLongComp - math.sign(vFwd) * math.min(mCorner * driveOut.DragDecelStuds, maxStopLong * 0.5)
@@ -566,6 +600,10 @@ local function updateVisualRig()
 	if steerWheelMotor then
 		steerWheelMotor.Transform = CFrame.Angles(steeringState.SteeringWheelRad, 0, 0)
 	end
+end
+
+function ChassisDriveController.SetArrowKeysSuppressed(suppressed: boolean)
+	arrowKeysSuppressed = suppressed
 end
 
 function ChassisDriveController.RequestCenterSteering()

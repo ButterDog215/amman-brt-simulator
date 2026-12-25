@@ -16,8 +16,14 @@ export type RemoteEventName =
 	| "BusGearShiftRequest"
 	| "BusStateSync"
 	| "RouteStateSync"
+	| "PlayerSettingsUpdate"
 
-export type RemoteFunctionName = "GetBusState" | "GetRouteState"
+export type RemoteFunctionName = "GetBusState" | "GetRouteState" | "GetPlayerSettings"
+
+export type PlayerSettingsData = {
+	seatY: number,
+	seatZ: number,
+}
 
 export type BusStateSnapshot = {
 	BusId: string,
@@ -45,11 +51,13 @@ export type RemoteEventsMap = {
 	BusGearShiftRequest: RemoteEvent,
 	BusStateSync: RemoteEvent,
 	RouteStateSync: RemoteEvent,
+	PlayerSettingsUpdate: RemoteEvent,
 }
 
 export type RemoteFunctionsMap = {
 	GetBusState: RemoteFunction,
 	GetRouteState: RemoteFunction,
+	GetPlayerSettings: RemoteFunction,
 }
 
 local EVENT_NAMES: { RemoteEventName } = {
@@ -58,11 +66,13 @@ local EVENT_NAMES: { RemoteEventName } = {
 	"BusGearShiftRequest",
 	"BusStateSync",
 	"RouteStateSync",
+	"PlayerSettingsUpdate",
 }
 
 local FUNCTION_NAMES: { RemoteFunctionName } = {
 	"GetBusState",
 	"GetRouteState",
+	"GetPlayerSettings",
 }
 
 local Remotes = {}

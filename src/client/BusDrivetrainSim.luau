@@ -17,6 +17,9 @@ export type DrivetrainState = {
 	ShiftBlendDuration: number,
 	ShiftBlendMinTorque: number,
 	ThrottleSpool: number,
+	BrakePressure: number,
+	KeyboardBrakePressure: number,
+	KeyboardBrakeHoldAlpha: number,
 	SimulatedRpm: number,
 	GearDisplay: string,
 }
@@ -52,6 +55,9 @@ function BusDrivetrainSim.CreateState(): DrivetrainState
 		ShiftBlendDuration = 0,
 		ShiftBlendMinTorque = 1,
 		ThrottleSpool = 0,
+		BrakePressure = 0,
+		KeyboardBrakePressure = 0,
+		KeyboardBrakeHoldAlpha = 0,
 		SimulatedRpm = BusConfig.Transmission.IdleRpm,
 		GearDisplay = "N",
 	}
@@ -63,8 +69,55 @@ function BusDrivetrainSim.ResetState(state: DrivetrainState)
 	state.ShiftBlendDuration = 0
 	state.ShiftBlendMinTorque = 1
 	state.ThrottleSpool = 0
+	state.BrakePressure = 0
+	state.KeyboardBrakePressure = 0
+	state.KeyboardBrakeHoldAlpha = 0
 	state.SimulatedRpm = BusConfig.Transmission.IdleRpm
 	state.GearDisplay = "N"
+end
+
+function BusDrivetrainSim.StepBrakePressure(
+	state: DrivetrainState,
+	keyboardPressed: boolean,
+	analogBrake: number,
+	dt: number
+): number
+	local airCfg = BusConfig.AirBrakes
+	local initialBite = airCfg.KeyboardBrakeInitialBite
+	local rampSec = math.max(airCfg.KeyboardBrakeRampSeconds, 0.05)
+	local releaseSec = math.max(airCfg.KeyboardBrakeReleaseSeconds, 0.02)
+	local exp = math.max(airCfg.KeyboardBrakeCurveExponent, 1.0)
+	local span = math.max(1 - initialBite, 1e-4)
+
+	if keyboardPressed then
+		-- Preserve continuity if feathering mid-release
+		if state.KeyboardBrakePressure > initialBite then
+			local norm = math.clamp((state.KeyboardBrakePressure - initialBite) / span, 0, 1)
+			state.KeyboardBrakeHoldAlpha = math.max(state.KeyboardBrakeHoldAlpha, norm ^ (1 / exp))
+		end
+		state.KeyboardBrakeHoldAlpha = math.min(1, state.KeyboardBrakeHoldAlpha + dt / rampSec)
+		state.KeyboardBrakePressure = initialBite + span * (state.KeyboardBrakeHoldAlpha ^ exp)
+	else
+		state.KeyboardBrakePressure = math.max(0, state.KeyboardBrakePressure - dt / releaseSec)
+		if state.KeyboardBrakePressure <= initialBite then
+			state.KeyboardBrakeHoldAlpha = 0
+		else
+			local norm = math.clamp((state.KeyboardBrakePressure - initialBite) / span, 0, 1)
+			state.KeyboardBrakeHoldAlpha = norm ^ (1 / exp)
+		end
+	end
+
+	local clampedAnalog = math.clamp(analogBrake, 0, 1)
+	if clampedAnalog > 0 and not keyboardPressed then
+		-- Direct analog L2 control without keyboard release tail
+		state.KeyboardBrakePressure = 0
+		state.KeyboardBrakeHoldAlpha = 0
+		state.BrakePressure = clampedAnalog
+	else
+		state.BrakePressure = math.max(state.KeyboardBrakePressure, clampedAnalog)
+	end
+
+	return state.BrakePressure
 end
 
 function BusDrivetrainSim.Step(state: DrivetrainState, input: DrivetrainStepInput): DrivetrainStepOutput
