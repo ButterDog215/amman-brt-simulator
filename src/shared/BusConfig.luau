@@ -120,7 +120,7 @@ local KL_ROOF_CROWN_M = 2.86 -- 10.21 studs (body roof crown beneath AC pod)
 local KL_AC_POD_H_M = KL_HEIGHT_M - KL_ROOF_CROWN_M -- 0.23 m (0.82 studs)
 local KL_GROUND_CLEARANCE_M = 0.30 -- 1.07 studs (lower skirt; 7 deg approach/departure)
 local KL_LOW_FLOOR_M = 0.34 -- 1.21 studs (front/mid low-entry aisle)
-local KL_KNEEL_DROP_M = 0.11 -- ~0.39 studs right-side ECAS kneel (~2.5-3 deg curb lean, ~0.68 studs skirt clearance)
+local KL_KNEEL_DROP_M = 0.052 -- ~0.186 studs right-side ECAS kneel (~1.8-2.2 deg curb tilt with high-CoM roll amplification)
 local KL_WHEELBASE_M = 6.00 -- 21.43 studs
 local KL_FRONT_OVERHANG_M = 2.67 -- 9.54 studs -> Front Axle at +3.32 m forward (Roblox Z = -3.32 m)
 local KL_REAR_OVERHANG_M = 3.31 -- 11.82 studs -> Rear Axle at -2.68 m aft (Roblox Z = +2.68 m)
@@ -260,8 +260,8 @@ local KING_LONG_PRESET = table.freeze({
 		KeyCode = Enum.KeyCode.K,
 		DropMeters = KL_KNEEL_DROP_M,
 		DropStuds = m2s(KL_KNEEL_DROP_M),
-		KneelDuration = 1.6,
-		RaiseDuration = 2.0,
+		KneelDuration = 1.4,
+		RaiseDuration = 1.8,
 		MaxActivateSpeedKmh = 5.0,
 		AutoUnkneelSpeedKmh = 6.0,
 		AirPressureCostBar = 0.25,
