@@ -109,8 +109,11 @@ local function stepUnoccupiedEquilibrium(entry: PhysicsBusEntry, dt: number)
 	local cRear = suspCfg.DampingRatio * 2 * math.sqrt(kRear * (fRear / g))
 
 	local upVec = root.CFrame.UpVector
+	local lookVec = root.CFrame.LookVector
+	local rightVec = root.CFrame.RightVector
 	local kneelDropStuds = BusConfig.Kneel.DropStuds
 	local brakeGain = math.min(chassisCfg.StaticHoldDamping, 0.75 / dt)
+	local stictionGain = math.min(chassisCfg.LowSpeedStictionDamping, 0.85 / dt)
 
 	for _, corner in ipairs(CORNERS) do
 		local rig = entry.Chassis.Wheels[corner]
@@ -119,23 +122,33 @@ local function stepUnoccupiedEquilibrium(entry: PhysicsBusEntry, dt: number)
 		local freeLen = suspCfg.FreeSpringLengthStuds - (if rig.IsRight then kneelDropStuds * entry.KneelAlpha else 0)
 		local result = Workspace:Raycast(castOrigin, -upVec * (freeLen + wheelR), entry.RaycastParams)
 		if result then
+			local gNorm = result.Normal
 			local springLen = result.Distance - wheelR
 			local comp = math.max(0, freeLen - springLen)
 			local hubVel = root:GetVelocityAtPosition(hubPos)
-			local vUp = hubVel:Dot(upVec)
+			local vNorm = hubVel:Dot(gNorm)
 			local k = if rig.IsFront then kFront else kRear
 			local c = if rig.IsFront then cFront else cRear
 			local staticF = if rig.IsFront then fFront else fRear
-			local fNormal = math.clamp(k * comp - c * vUp, 0, staticF * suspCfg.MaxWheelForceMultiplier)
+			local fNormal = math.clamp(k * comp - c * vNorm, 0, staticF * suspCfg.MaxWheelForceMultiplier)
+
+			local rawFwd = lookVec - gNorm * lookVec:Dot(gNorm)
+			local fwdAxis = if rawFwd.Magnitude > 1e-4 then rawFwd.Unit else lookVec
+			local rawRight = fwdAxis:Cross(gNorm)
+			local rightAxis = if rawRight.Magnitude > 1e-4 then rawRight.Unit else rightVec
 
 			local mCorner = staticF / g
-			local horizVel = hubVel - upVec * vUp
-			local fBrake = -horizVel * mCorner * brakeGain
+			local vFwd = hubVel:Dot(fwdAxis)
+			local vLat = hubVel:Dot(rightAxis)
+			local fLong = mCorner * g * fwdAxis.Y - vFwd * mCorner * brakeGain
+			local fLat = mCorner * g * rightAxis.Y - vLat * mCorner * stictionGain
 			local maxBrake = chassisCfg.StaticHoldFrictionCoeff * fNormal
-			if fBrake.Magnitude > maxBrake and fBrake.Magnitude > 1e-4 then
-				fBrake = fBrake.Unit * maxBrake
+			local horizMag = math.sqrt(fLong * fLong + fLat * fLat)
+			if horizMag > maxBrake and horizMag > 1e-4 then
+				local s = maxBrake / horizMag
+				fLong, fLat = fLong * s, fLat * s
 			end
-			rig.ForceActuator.Force = upVec * fNormal + fBrake
+			rig.ForceActuator.Force = gNorm * fNormal + fwdAxis * fLong + rightAxis * fLat
 		else
 			rig.ForceActuator.Force = Vector3.zero
 		end

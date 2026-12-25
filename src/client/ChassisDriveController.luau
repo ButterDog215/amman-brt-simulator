@@ -122,6 +122,7 @@ local wasBraking = false
 local currentBraking = false
 local currentSpeedKmh = 0
 local audioBumpImpulse = 0
+local stictionAnchorPos: Vector3? = nil
 local arrowKeysSuppressed = false
 local drivetrainState = BusDrivetrainSim.CreateState()
 local steeringState = BusSteeringSim.CreateState()
@@ -480,25 +481,31 @@ local function stepPreSimulation(rawDt: number)
 	local effectiveThrottle = if blockedByInterlock or isServiceBraking then 0 else throttleInput
 	currentBraking = isServiceBraking
 
-	local hardHoldActive = parkingBrakeOn
-		or emergencyAirLock
-		or (chassisCfg.DoorOpenThrottleInterlock and doorInterlock)
-	local gentleBrakeHold = not hardHoldActive
-		and isServiceBraking
-		and currentSpeedKmh < chassisCfg.StaticHoldSpeedThresholdKmh
+	local hardHoldActive = parkingBrakeOn or emergencyAirLock or (chassisCfg.DoorOpenThrottleInterlock and doorInterlock)
+	local gentleBrakeHold = not hardHoldActive and isServiceBraking and currentSpeedKmh < chassisCfg.StaticHoldSpeedThresholdKmh
 	local staticHoldActive = hardHoldActive or gentleBrakeHold
 
-	local groundedCount, groundedRearCount, groundedMass = 0, 0, 0
+	local groundedCount, groundedRearCount, groundedMass, groundedHubSum = 0, 0, 0, Vector3.zero
 	for _, corner in ipairs(CORNERS) do
 		local rig, rt = cornerRigs[corner], runtime[corner]
 		if rig and rt.Grounded and rt.NormalForce > 0 then
 			groundedCount += 1
+			groundedHubSum += rt.HubWorldPos
 			if not rig.IsFront then
 				groundedRearCount += 1
 			end
 			groundedMass += if rig.IsFront then cal.CornerMassFront else cal.CornerMassRear
 		end
 	end
+
+	local kneelEngaged = kneelTarget or kneelAlpha > 0.01
+	local crawlStictionActive = groundedCount > 0
+		and effectiveThrottle <= 0.01
+		and root.AssemblyLinearVelocity.Magnitude < chassisCfg.LowSpeedStictionSpeedStudsPerSec
+		and math.abs(root.AssemblyAngularVelocity.Y) < 0.18
+	local hubCenter = if groundedCount > 0 then groundedHubSum / groundedCount else root.Position
+	stictionAnchorPos = if crawlStictionActive then (stictionAnchorPos or hubCenter) else nil
+	local anchorErr = if stictionAnchorPos then (hubCenter - stictionAnchorPos) else Vector3.zero
 
 	local earthGStuds = chassisCfg.EarthGravityStudsPerSec2
 	local excessG = math.max(0, cal.Gravity - earthGStuds)
@@ -519,6 +526,9 @@ local function stepPreSimulation(rawDt: number)
 	})
 	local latGain = math.min(chassisCfg.LateralGripStiffness, 0.82 / dt)
 	local holdGain = math.min(chassisCfg.StaticHoldDamping, 0.85 / dt)
+	local stictionGain = math.min(chassisCfg.LowSpeedStictionDamping, 0.85 / dt)
+	local stictionSpring = chassisCfg.LowSpeedStictionSpring
+	local maxStictionErr = chassisCfg.LowSpeedStictionMaxErrorStuds
 	local brakeFactor = math.clamp(airPressureBar / airCfg.NormalTargetBar, 0.45, 1.0)
 
 	local totalDynamicLongForce, totalDynamicLatForce = 0, 0
@@ -535,8 +545,8 @@ local function stepPreSimulation(rawDt: number)
 		local wheelCF = rootCF * CFrame.Angles(0, rt.SteerRad, 0)
 		local gNorm = rt.GroundNormal
 		local rawFwd = wheelCF.LookVector - gNorm * wheelCF.LookVector:Dot(gNorm)
-		local rawRight = wheelCF.RightVector - gNorm * wheelCF.RightVector:Dot(gNorm)
 		local fwdAxis = if rawFwd.Magnitude > 1e-4 then rawFwd.Unit else wheelCF.LookVector
+		local rawRight = fwdAxis:Cross(gNorm)
 		local rightAxis = if rawRight.Magnitude > 1e-4 then rawRight.Unit else wheelCF.RightVector
 		rt.FwdAxis, rt.RightAxis = fwdAxis, rightAxis
 
@@ -550,13 +560,12 @@ local function stepPreSimulation(rawDt: number)
 
 		if staticHoldActive then
 			local activeHoldGain = if gentleBrakeHold
-				then math.min(
-					airCfg.GentleStopHoldDamping * math.clamp(brakePressure / 0.45, 0.35, 1.0),
-					holdGain
-				)
+				then math.min(airCfg.GentleStopHoldDamping * math.clamp(brakePressure / 0.45, 0.35, 1.0), holdGain)
 				else holdGain
-			fLong = mCorner * cal.Gravity * fwdAxis.Y - vFwd * mCorner * activeHoldGain
-			fLat = mCorner * cal.Gravity * rightAxis.Y - vLat * mCorner * holdGain
+			local latErr = if crawlStictionActive then math.clamp(anchorErr:Dot(rightAxis), -maxStictionErr, maxStictionErr) else 0
+			local longErr = if hardHoldActive and crawlStictionActive then math.clamp(anchorErr:Dot(fwdAxis), -maxStictionErr, maxStictionErr) else 0
+			fLong = mCorner * cal.Gravity * fwdAxis.Y - vFwd * mCorner * activeHoldGain - longErr * mCorner * stictionSpring
+			fLat = mCorner * cal.Gravity * rightAxis.Y - vLat * mCorner * stictionGain - latErr * mCorner * stictionSpring
 			local maxHold = chassisCfg.StaticHoldFrictionCoeff * rt.NormalForce
 			local horizMag = math.sqrt(fLong * fLong + fLat * fLat)
 			if horizMag > maxHold and horizMag > 1e-4 then
@@ -564,15 +573,23 @@ local function stepPreSimulation(rawDt: number)
 				fLong, fLat = fLong * s, fLat * s
 			end
 		else
+			local maxLat = (if crawlStictionActive then chassisCfg.StaticHoldFrictionCoeff else chassisCfg.LateralFrictionCoeff) * rt.NormalForce
 			local slopeLatComp = mCorner * excessG * rightAxis.Y
-			local maxLat = chassisCfg.LateralFrictionCoeff * rt.NormalForce
-			fLat = math.clamp(slopeLatComp - vLat * mCorner * latGain, -maxLat, maxLat)
+			if crawlStictionActive then
+				local latErr = math.clamp(anchorErr:Dot(rightAxis), -maxStictionErr, maxStictionErr)
+				fLat = math.clamp(mCorner * cal.Gravity * rightAxis.Y - vLat * mCorner * stictionGain - latErr * mCorner * stictionSpring, -maxLat, maxLat)
+			else
+				fLat = math.clamp(slopeLatComp - vLat * mCorner * latGain, -maxLat, maxLat)
+			end
 
 			local slopeLongComp = slopeCompTotal * massShare
 			local maxStopLong = (math.abs(vFwd) * mCorner / dt) * 0.85
 			if isServiceBraking then
 				local brakeDecelStuds = (chassisCfg.ServiceBrakeDecelMps2 / metersPerStud) * brakePressure * brakeFactor
 				fLong = slopeLongComp - math.sign(vFwd) * math.min(mCorner * brakeDecelStuds, maxStopLong)
+			elseif crawlStictionActive and (kneelEngaged or gearId == "N") then
+				local longErr = math.clamp(anchorErr:Dot(fwdAxis), -maxStictionErr, maxStictionErr)
+				fLong = mCorner * cal.Gravity * fwdAxis.Y - vFwd * mCorner * stictionGain - longErr * mCorner * stictionSpring
 			else
 				fLong = slopeLongComp - math.sign(vFwd) * math.min(mCorner * driveOut.DragDecelStuds, maxStopLong * 0.5)
 				if not rig.IsFront then
@@ -580,7 +597,7 @@ local function stepPreSimulation(rawDt: number)
 				end
 			end
 
-			local maxLong = chassisCfg.LongitudinalFrictionCoeff * rt.NormalForce
+			local maxLong = (if crawlStictionActive then chassisCfg.StaticHoldFrictionCoeff else chassisCfg.LongitudinalFrictionCoeff) * rt.NormalForce
 			fLong = math.clamp(fLong, -maxLong, maxLong)
 			totalDynamicLongForce += (fLong - slopeLongComp)
 			totalDynamicLatForce += (fLat - slopeLatComp)
@@ -617,7 +634,7 @@ local function stepPreSimulation(rawDt: number)
 	for _, corner in ipairs(CORNERS) do
 		local rig, rt = cornerRigs[corner], runtime[corner]
 		if rig and rt.Grounded and rt.NormalForce > 0 then
-			rig.ForceActuator.Force = upVec * rt.NormalForce + rt.FwdAxis * rt.LongForce + rt.RightAxis * rt.LatForce
+			rig.ForceActuator.Force = rt.GroundNormal * rt.NormalForce + rt.FwdAxis * rt.LongForce + rt.RightAxis * rt.LatForce
 		end
 	end
 
@@ -711,6 +728,7 @@ function ChassisDriveController.OnSeatedChanged(seated: boolean, bus: Model?)
 	end
 	isSeated = seated
 	activeBus = bus
+	stictionAnchorPos = nil
 	activeBusId = if bus then (bus:GetAttribute("BusId") :: string?) else nil
 	activeRoot = if bus then (bus.PrimaryPart or (bus:FindFirstChild("ChassisRoot") :: BasePart?)) else nil
 	resolveBindings(bus)
