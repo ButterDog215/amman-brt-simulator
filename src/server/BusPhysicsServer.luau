@@ -33,6 +33,9 @@ type PhysicsBusEntry = {
 	Chassis: ChassisHandle,
 	VisualHandle: GrayboxBusHandle,
 	CurrentDriver: Player?,
+	SeatedCharacter: Model?,
+	SavedMassless: { [BasePart]: boolean },
+	SeatedDescendantConn: RBXScriptConnection?,
 	RaycastParams: RaycastParams,
 }
 
@@ -135,16 +138,61 @@ local function stepUnoccupiedEquilibrium(entry: PhysicsBusEntry, dt: number)
 	end
 end
 
+local function restoreSeatedCharacterMass(entry: PhysicsBusEntry)
+	if entry.SeatedDescendantConn then
+		entry.SeatedDescendantConn:Disconnect()
+		entry.SeatedDescendantConn = nil
+	end
+
+	for part, wasMassless in pairs(entry.SavedMassless) do
+		if part.Parent ~= nil then
+			part.Massless = wasMassless
+		end
+	end
+	table.clear(entry.SavedMassless)
+	entry.SeatedCharacter = nil
+end
+
+local function applySeatedCharacterMassless(entry: PhysicsBusEntry, character: Model)
+	if entry.SeatedCharacter == character then
+		return
+	end
+	restoreSeatedCharacterMass(entry)
+	entry.SeatedCharacter = character
+
+	for _, desc in ipairs(character:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			entry.SavedMassless[desc] = desc.Massless
+			desc.Massless = true
+		end
+	end
+
+	entry.SeatedDescendantConn = character.DescendantAdded:Connect(function(desc: Instance)
+		if desc:IsA("BasePart") and entry.SavedMassless[desc] == nil then
+			entry.SavedMassless[desc] = desc.Massless
+			desc.Massless = true
+		end
+	end)
+end
+
 local function onSeatOccupantChanged(entry: PhysicsBusEntry)
 	local seat = entry.VisualHandle.DriverSeat
 	local occupant = seat.Occupant
 	local newDriver: Player? = nil
+	local occupantChar: Model? = nil
 
 	if occupant then
 		local character = occupant.Parent
-		if character then
+		if character and character:IsA("Model") then
+			occupantChar = character
 			newDriver = Players:GetPlayerFromCharacter(character)
 		end
+	end
+
+	if occupantChar then
+		applySeatedCharacterMassless(entry, occupantChar)
+	else
+		restoreSeatedCharacterMass(entry)
 	end
 
 	entry.CurrentDriver = newDriver
@@ -209,9 +257,15 @@ function BusPhysicsServer.RegisterBus(chassis: ChassisHandle, visualHandle: Gray
 		Chassis = chassis,
 		VisualHandle = visualHandle,
 		CurrentDriver = nil,
+		SeatedCharacter = nil,
+		SavedMassless = {},
+		SeatedDescendantConn = nil,
 		RaycastParams = params,
 	}
 	entries[chassis.BusId] = entry
+
+	-- Guarantee the left-hand driver seat itself adds zero lateral mass bias
+	visualHandle.DriverSeat.Massless = true
 
 	-- Start anchored dead-level until a driver sits in the DriverSeat
 	anchorDeadLevel(chassis)

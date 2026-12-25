@@ -2,16 +2,7 @@
 --[[
 	ChassisDriveController.luau
 	Client-side 60 FPS Single-Body Raycast Air-Ride Suspension, Custom Tire Grip,
-	Ackermann Steering, Rear-Wheel Diesel Drivetrain & Ground-Locked Visual Wheel Controller:
-	  - Exact static corner weight calibration from AssemblyMass + AssemblyCenterOfMass
-	    (zero rear sag, zero bouncy oscillation, ~0.65 critical damping ratio)
-	  - PreSimulation (dt <= 1/30) 4-wheel raycast air-ride suspension with per-axle
-	    anti-roll bar stabilization and smooth ~1.15-stud curbside kneeling (FR, RR)
-	  - Custom lateral tire grip (mu_lat ~ 1.25), speed-sensitive Ackermann steering
-	    (53 deg inner / 42 deg outer), weighty rear-wheel diesel drivetrain with 1 2 3 D N R
-	    gearbox, 4-wheel service braking on S, and zero-creep static hold on 6.5% grades
-	  - Ground-locked visual wheels with exact forward-distance spin and 5.5 deg dynamic
-	    caster/kingpin lean around each front wheel's local forward axis
+	Ackermann Steering, Rear-Wheel Diesel Drivetrain & Ground-Locked Visual Wheel Controller.
 ]]
 
 local Players = game:GetService("Players")
@@ -557,6 +548,7 @@ local function stepPreSimulation(rawDt: number)
 	local brakeFactor = math.clamp(airPressureBar / airCfg.NormalTargetBar, 0.45, 1.0)
 
 	local totalDynamicLongForce = 0
+	local totalDynamicLatForce = 0
 	for _, corner in ipairs(CORNERS) do
 		local rig = cornerRigs[corner]
 		local rt = runtime[corner]
@@ -629,24 +621,44 @@ local function stepPreSimulation(rawDt: number)
 			local maxLong = chassisCfg.LongitudinalFrictionCoeff * rt.NormalForce
 			fLong = math.clamp(fLong, -maxLong, maxLong)
 			totalDynamicLongForce += (fLong - slopeLongComp)
+			totalDynamicLatForce += (fLat - slopeLatComp)
 		end
 
 		rt.LongForce = fLong
 		rt.LatForce = fLat
 	end
 
-	-- Pass 4: Longitudinal weight-transfer pitch couple (brake dive, accel squat, shift-pause dip & stop nod)
-	if not staticHoldActive and groundedCount == 4 and math.abs(totalDynamicLongForce) > 1e-3 then
-		local pitchScale = if isServiceBraking then suspCfg.BrakePitchTransferScale else suspCfg.AccelPitchTransferScale
-		local rawTransfer = (totalDynamicLongForce * suspCfg.PitchTransferLeverArmStuds * pitchScale) / (2 * cal.Wheelbase)
-		local maxTransfer = cal.StaticFrontForce * 0.35
-		local transfer = math.clamp(rawTransfer, -maxTransfer, maxTransfer)
+	-- Pass 4: Subtle longitudinal pitch couple (brake dive / accel squat) & roll-center compensation
+	if not staticHoldActive and groundedCount == 4 then
 		local maxFrontF = cal.StaticFrontForce * suspCfg.MaxWheelForceMultiplier
 		local maxRearF = cal.StaticRearForce * suspCfg.MaxWheelForceMultiplier
-		runtime.FL.NormalForce = math.clamp(runtime.FL.NormalForce + transfer, 0, maxFrontF)
-		runtime.FR.NormalForce = math.clamp(runtime.FR.NormalForce + transfer, 0, maxFrontF)
-		runtime.RL.NormalForce = math.clamp(runtime.RL.NormalForce - transfer, 0, maxRearF)
-		runtime.RR.NormalForce = math.clamp(runtime.RR.NormalForce - transfer, 0, maxRearF)
+		local maxCouple = cal.StaticFrontForce * 0.30
+
+		if math.abs(totalDynamicLongForce) > 1e-3 then
+			local pitchScale = if isServiceBraking then suspCfg.BrakePitchTransferScale else suspCfg.AccelPitchTransferScale
+			local transfer = math.clamp(
+				(totalDynamicLongForce * suspCfg.PitchTransferLeverArmStuds * pitchScale) / (2 * cal.Wheelbase),
+				-maxCouple,
+				maxCouple
+			)
+			runtime.FL.NormalForce = math.clamp(runtime.FL.NormalForce + transfer, 0, maxFrontF)
+			runtime.FR.NormalForce = math.clamp(runtime.FR.NormalForce + transfer, 0, maxFrontF)
+			runtime.RL.NormalForce = math.clamp(runtime.RL.NormalForce - transfer, 0, maxRearF)
+			runtime.RR.NormalForce = math.clamp(runtime.RR.NormalForce - transfer, 0, maxRearF)
+		end
+
+		local rollReduce = 1 - suspCfg.LateralRollMomentScale
+		if rollReduce > 1e-3 and math.abs(totalDynamicLatForce) > 1e-3 then
+			local rollComp = math.clamp(
+				(-totalDynamicLatForce * suspCfg.PitchTransferLeverArmStuds * rollReduce) / (2 * dims.TrackWidthStuds),
+				-maxCouple,
+				maxCouple
+			)
+			runtime.FL.NormalForce = math.clamp(runtime.FL.NormalForce - rollComp, 0, maxFrontF)
+			runtime.FR.NormalForce = math.clamp(runtime.FR.NormalForce + rollComp, 0, maxFrontF)
+			runtime.RL.NormalForce = math.clamp(runtime.RL.NormalForce - rollComp, 0, maxRearF)
+			runtime.RR.NormalForce = math.clamp(runtime.RR.NormalForce + rollComp, 0, maxRearF)
+		end
 	end
 
 	for _, corner in ipairs(CORNERS) do

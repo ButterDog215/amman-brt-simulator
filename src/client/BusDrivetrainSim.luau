@@ -13,7 +13,9 @@ local GameConfig = require(Shared:WaitForChild("GameConfig"))
 
 export type DrivetrainState = {
 	AutoGear: number,
-	ShiftPauseRemaining: number,
+	ShiftBlendRemaining: number,
+	ShiftBlendDuration: number,
+	ShiftBlendMinTorque: number,
 	ThrottleSpool: number,
 	SimulatedRpm: number,
 	GearDisplay: string,
@@ -46,7 +48,9 @@ local BusDrivetrainSim = {}
 function BusDrivetrainSim.CreateState(): DrivetrainState
 	return {
 		AutoGear = 1,
-		ShiftPauseRemaining = 0,
+		ShiftBlendRemaining = 0,
+		ShiftBlendDuration = 0,
+		ShiftBlendMinTorque = 1,
 		ThrottleSpool = 0,
 		SimulatedRpm = BusConfig.Transmission.IdleRpm,
 		GearDisplay = "N",
@@ -55,7 +59,9 @@ end
 
 function BusDrivetrainSim.ResetState(state: DrivetrainState)
 	state.AutoGear = 1
-	state.ShiftPauseRemaining = 0
+	state.ShiftBlendRemaining = 0
+	state.ShiftBlendDuration = 0
+	state.ShiftBlendMinTorque = 1
 	state.ThrottleSpool = 0
 	state.SimulatedRpm = BusConfig.Transmission.IdleRpm
 	state.GearDisplay = "N"
@@ -78,9 +84,9 @@ function BusDrivetrainSim.Step(state: DrivetrainState, input: DrivetrainStepInpu
 		state.ThrottleSpool = math.max(0, state.ThrottleSpool - dt / chassisCfg.ThrottleReleaseSec)
 	end
 
-	-- 6-speed automatic gearbox with 0.28s shift pauses and 3.5 km/h downshift hysteresis
-	if state.ShiftPauseRemaining > 0 then
-		state.ShiftPauseRemaining = math.max(0, state.ShiftPauseRemaining - dt)
+	-- 6-speed automatic ZF EcoLife gearbox with smooth powershift torque blending & 3.5 km/h hysteresis
+	if state.ShiftBlendRemaining > 0 then
+		state.ShiftBlendRemaining = math.max(0, state.ShiftBlendRemaining - dt)
 	end
 
 	local fwdKmh = math.max(0, input.SpeedMps * 3.6)
@@ -89,21 +95,41 @@ function BusDrivetrainSim.Step(state: DrivetrainState, input: DrivetrainStepInpu
 	if gearSpec.Direction == 1 then
 		local maxAutoGear = math.max(gearSpec.MaxAutoGear, 1)
 		state.AutoGear = math.clamp(state.AutoGear, 1, maxAutoGear)
-		if state.ShiftPauseRemaining <= 0 then
+		if state.ShiftBlendRemaining <= 0 then
 			local curSpec = autoGears[state.AutoGear]
 			if state.AutoGear < maxAutoGear and fwdKmh >= curSpec.UpshiftKmh then
+				local fromGear = state.AutoGear
 				state.AutoGear += 1
-				state.ShiftPauseRemaining = transCfg.ShiftPauseSeconds
+				if fromGear == 1 then
+					state.ShiftBlendDuration = transCfg.ShiftBlend1To2Seconds
+					state.ShiftBlendMinTorque = transCfg.ShiftBlend1To2MinTorque
+				else
+					state.ShiftBlendDuration = transCfg.ShiftBlendHighSeconds
+					state.ShiftBlendMinTorque = transCfg.ShiftBlendHighMinTorque
+				end
+				state.ShiftBlendRemaining = state.ShiftBlendDuration
 			elseif state.AutoGear > 1 and fwdKmh <= curSpec.DownshiftKmh then
 				state.AutoGear -= 1
-				state.ShiftPauseRemaining = transCfg.ShiftPauseSeconds
+				state.ShiftBlendDuration = transCfg.ShiftBlendDownshiftSeconds
+				state.ShiftBlendMinTorque = transCfg.ShiftBlendDownshiftMinTorque
+				state.ShiftBlendRemaining = state.ShiftBlendDuration
 			end
 		end
 		state.GearDisplay = if input.GearId == "D" then `D{state.AutoGear}` else input.GearId
 	else
 		state.AutoGear = 1
-		state.ShiftPauseRemaining = 0
+		state.ShiftBlendRemaining = 0
+		state.ShiftBlendDuration = 0
+		state.ShiftBlendMinTorque = 1
 		state.GearDisplay = input.GearId
+	end
+
+	-- Smooth raised-cosine powershift torque blend (1 -> minTorque -> 1, zero harsh 0% torque cut)
+	local shiftTorqueScale = 1.0
+	if state.ShiftBlendRemaining > 0 and state.ShiftBlendDuration > 1e-4 then
+		local u = math.clamp(1 - (state.ShiftBlendRemaining / state.ShiftBlendDuration), 0, 1)
+		local dip = 0.5 * (1 - math.cos(2 * math.pi * u))
+		shiftTorqueScale = 1 - (1 - state.ShiftBlendMinTorque) * dip
 	end
 
 	-- Simulated diesel RPM (650 idle -> ~2,100 shift point, dropping naturally on upshifts)
@@ -129,9 +155,6 @@ function BusDrivetrainSim.Step(state: DrivetrainState, input: DrivetrainStepInpu
 			local gFrac = math.clamp((fwdKmh - curSpec.DownshiftKmh) / bandSpan, 0, 1.15)
 			targetRpm = curSpec.MinRpm + gFrac * (curSpec.ShiftRpm - curSpec.MinRpm)
 		end
-		if state.ShiftPauseRemaining > 0 then
-			targetRpm *= 0.88
-		end
 	end
 	targetRpm = math.clamp(targetRpm, transCfg.IdleRpm, transCfg.RedlineRpm)
 	state.SimulatedRpm += (targetRpm - state.SimulatedRpm) * (1 - math.exp(-10 * dt))
@@ -150,7 +173,7 @@ function BusDrivetrainSim.Step(state: DrivetrainState, input: DrivetrainStepInpu
 		local signedKmh = if dir == 1 then fwdKmh else revKmh
 		local maxKmh = gearSpec.MaxSpeedKmh
 
-		if input.EffectiveThrottle > 0.01 and state.ShiftPauseRemaining <= 0 then
+		if input.EffectiveThrottle > 0.01 then
 			local targetAccelMps2 = 0
 			if dir == 1 then
 				local curSpec = autoGears[state.AutoGear]
@@ -182,7 +205,7 @@ function BusDrivetrainSim.Step(state: DrivetrainState, input: DrivetrainStepInpu
 						1
 					)
 					else 1
-				targetAccelMps2 = baseAccel * state.ThrottleSpool * govFactor
+				targetAccelMps2 = baseAccel * state.ThrottleSpool * govFactor * shiftTorqueScale
 			else
 				local launchT = math.clamp(signedKmh / 6.0, 0, 1)
 				local baseAccel = chassisCfg.ReverseLaunchAccelMps2
