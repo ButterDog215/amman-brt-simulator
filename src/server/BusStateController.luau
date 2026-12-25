@@ -180,6 +180,11 @@ local function applyAllVisuals(managed: ManagedBus, instantDoors: boolean?)
 		handle.MiddleDoor.Right.CanCollide = midCollide
 	end
 
+	-- Exterior front-door prompt label reflects current state
+	handle.FrontDoorExteriorPrompt.ActionText = if state.FrontDoorOpen
+		then "Close Front Door"
+		else "Open Front Door"
+
 	applyBlinkVisuals(managed)
 end
 
@@ -387,6 +392,45 @@ function BusStateController.RegisterBus(handle: GrayboxBusHandle)
 	if defaultBusId == nil then
 		defaultBusId = handle.BusId
 	end
+
+	-- Exterior front door button prompt (usable by any nearby player when bus is stopped)
+	handle.FrontDoorExteriorPrompt.Triggered:Connect(function()
+		local state = managed.State
+		if state.FrontDoorOpen or getBusSpeedKmh(managed) <= BusConfig.Doors.MaxSpeedToOpenKmh then
+			state.FrontDoorOpen = not state.FrontDoorOpen
+			state.DoorInterlockActive = state.FrontDoorOpen or state.MiddleDoorOpen
+			animateDoorPair(
+				managed.Handle.FrontDoor,
+				state.FrontDoorOpen,
+				if state.FrontDoorOpen
+					then BusConfig.Doors.FrontDoorOpenSeconds * 0.55
+					else BusConfig.Doors.FrontDoorCloseSeconds * 0.55
+			)
+			applyAllVisuals(managed, false)
+			broadcastState(managed)
+		end
+	end)
+
+	-- Unobstructed driver seat prompt (auto-hides while occupied)
+	local seat = handle.DriverSeat
+	local seatPrompt = handle.DriverSeatPrompt
+	seatPrompt.Enabled = seat.Occupant == nil
+	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+		seatPrompt.Enabled = seat.Occupant == nil
+	end)
+	seatPrompt.Triggered:Connect(function(player: Player)
+		if seat.Occupant ~= nil then
+			return
+		end
+		local character = player.Character
+		if not character then
+			return
+		end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			seat:Sit(humanoid)
+		end
+	end)
 
 	applyAllVisuals(managed, true)
 	broadcastState(managed)

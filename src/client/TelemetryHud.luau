@@ -21,6 +21,7 @@ local started = false
 local container: Frame? = nil
 local speedLabel: TextLabel? = nil
 local gearLabel: TextLabel? = nil
+local rpmLabel: TextLabel? = nil
 local airLabel: TextLabel? = nil
 local parkBadge: TextLabel? = nil
 local doorBadge: TextLabel? = nil
@@ -114,10 +115,11 @@ local function buildUi()
 
 	speedLabel = makeMetricLabel("Speed", strip, 1, true)
 	gearLabel = makePill("Gear", "N", strip, 2)
-	airLabel = makeMetricLabel("AirPressure", strip, 3, false)
-	parkBadge = makePill("ParkBadge", "PARK", strip, 4)
-	doorBadge = makePill("DoorBadge", "DOOR LOCK", strip, 5)
-	kneelBadge = makePill("KneelBadge", "KNEEL", strip, 6)
+	rpmLabel = makeMetricLabel("Rpm", strip, 3, false)
+	airLabel = makeMetricLabel("AirPressure", strip, 4, false)
+	parkBadge = makePill("ParkBadge", "PARK", strip, 5)
+	doorBadge = makePill("DoorBadge", "DOOR LOCK", strip, 6)
+	kneelBadge = makePill("KneelBadge", "KNEEL", strip, 7)
 end
 
 local function refresh()
@@ -134,8 +136,15 @@ local function refresh()
 		speedLabel.Text = `{math.floor(data.SpeedKmh + 0.5)} km/h`
 	end
 	if gearLabel then
-		gearLabel.Text = data.Gear
+		gearLabel.Text = data.GearDisplay
 		gearLabel.TextColor3 = if data.Gear == "R"
+			then UiTheme.Colors.BrtCrimson
+			else UiTheme.Colors.TextDark
+	end
+	if rpmLabel then
+		local roundedRpm = math.floor(data.Rpm / 10 + 0.5) * 10
+		rpmLabel.Text = `{roundedRpm} RPM`
+		rpmLabel.TextColor3 = if roundedRpm >= 2050
 			then UiTheme.Colors.BrtCrimson
 			else UiTheme.Colors.TextDark
 	end

@@ -34,6 +34,7 @@ local function setupCollisionGroups()
 	ensureCollisionGroup(groups.Passengers)
 	ensureCollisionGroup(groups.BusInterior)
 	ensureCollisionGroup(groups.BusChassis)
+	ensureCollisionGroup(groups.BusChassisCollider)
 	ensureCollisionGroup(groups.BusWheels)
 
 	-- Players and NPC passengers do not body-block each other in the cabin aisle
@@ -41,8 +42,17 @@ local function setupCollisionGroups()
 	PhysicsService:CollisionGroupSetCollidable(groups.Players, groups.Passengers, false)
 	PhysicsService:CollisionGroupSetCollidable(groups.Passengers, groups.Passengers, false)
 
-	-- Walkable interior floor/seat surfaces collide with players/passengers, never with road geometry
+	-- Walkable interior floor/seat/door surfaces collide with players/passengers, never with road geometry
 	PhysicsService:CollisionGroupSetCollidable(groups.BusInterior, "Default", false)
+
+	-- Invisible physics colliders (UnderbodyCollider, bevels, UpperBodyCollider, ChassisRoot, ballasts)
+	-- collide with Default world geometry (roads/ramps/bridges) but NEVER block players or passengers
+	PhysicsService:CollisionGroupSetCollidable(groups.BusChassisCollider, "Default", true)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusChassisCollider, groups.Players, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusChassisCollider, groups.Passengers, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusChassisCollider, groups.BusInterior, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusChassisCollider, groups.BusChassis, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusChassisCollider, groups.BusWheels, false)
 
 	-- Dedicated visual wheel collision rules: never collide with chassis, interior, or players.
 	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.BusChassis, false)

@@ -26,6 +26,7 @@ local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
+local BusDrivetrainSim = require(script.Parent:WaitForChild("BusDrivetrainSim"))
 
 type BusStateSnapshot = Remotes.BusStateSnapshot
 type CornerId = "FL" | "FR" | "RL" | "RR"
@@ -33,6 +34,8 @@ type CornerId = "FL" | "FR" | "RL" | "RR"
 export type TelemetryData = {
 	SpeedKmh: number,
 	Gear: string,
+	GearDisplay: string,
+	Rpm: number,
 	ParkingBrakeOn: boolean,
 	DoorInterlockActive: boolean,
 	KneelActive: boolean,
@@ -103,6 +106,7 @@ local wasBraking = false
 local currentBraking = false
 local currentThrottle = 0
 local currentSpeedKmh = 0
+local drivetrainState = BusDrivetrainSim.CreateState()
 local syncAccum = 0
 local started = false
 
@@ -319,7 +323,6 @@ local function stepPreSimulation(rawDt: number)
 	local chassisCfg = BusConfig.Chassis
 	local suspCfg = BusConfig.Suspension
 	local airCfg = BusConfig.AirBrakes
-	local transCfg = BusConfig.Transmission
 	local dims = BusConfig.Dimensions
 
 	local dt = math.min(math.max(rawDt, 1 / 240), chassisCfg.MaxPhysicsStepDt)
@@ -351,8 +354,10 @@ local function stepPreSimulation(rawDt: number)
 
 	local rootCF = root.CFrame
 	local upVec = rootCF.UpVector
-	local forwardSpeedSps = rootCF.LookVector:Dot(root.AssemblyLinearVelocity)
-	currentSpeedKmh = GameConfig.StudsPerSecToKmh(math.abs(forwardSpeedSps))
+	local metersPerStud = GameConfig.METERS_PER_STUD
+	local forwardSpeedStuds = rootCF.LookVector:Dot(root.AssemblyLinearVelocity)
+	local speedMps = forwardSpeedStuds * metersPerStud
+	currentSpeedKmh = math.abs(speedMps) * 3.6
 
 	-- Pneumatic air-brake tank simulation (~8.5 bar normal, drains on braking, compressor rebuilds)
 	local isServiceBraking = brakeInput > 0.05
@@ -468,8 +473,7 @@ local function stepPreSimulation(rawDt: number)
 		runtime.RL.NormalForce = math.max(0, runtime.RL.NormalForce - arbR)
 	end
 
-	-- Pass 3: Custom lateral tire grip, diesel drivetrain, 4-wheel braking, and zero-creep static hold
-	local gearSpec = (transCfg.Gears :: { [string]: BusConfig.GearSpec })[gearId] or transCfg.Gears.N
+	-- Pass 3: Custom lateral tire grip, 6-speed diesel drivetrain, true Earth-grade slope normalization & static hold
 	local blockedByInterlock = (chassisCfg.DoorOpenThrottleInterlock and doorInterlock) or parkingBrakeOn or emergencyAirLock
 	local effectiveThrottle = if blockedByInterlock or isServiceBraking then 0 else throttleInput
 	currentThrottle = effectiveThrottle
@@ -480,9 +484,45 @@ local function stepPreSimulation(rawDt: number)
 		or (chassisCfg.DoorOpenThrottleInterlock and doorInterlock)
 		or (isServiceBraking and currentSpeedKmh < chassisCfg.StaticHoldSpeedThresholdKmh)
 
-	local m2s = GameConfig.MetersToStuds
-	local gReal = chassisCfg.RealWorldGravityMps2 * m2s
-	local excessG = math.max(0, cal.Gravity - gReal)
+	-- Count grounded wheels & total grounded corner mass for exact force distribution (never doubled)
+	local groundedCount = 0
+	local groundedRearCount = 0
+	local groundedMass = 0
+	for _, corner in ipairs(CORNERS) do
+		local rig = cornerRigs[corner]
+		local rt = runtime[corner]
+		if rig and rt.Grounded and rt.NormalForce > 0 then
+			groundedCount += 1
+			if not rig.IsFront then
+				groundedRearCount += 1
+			end
+			groundedMass += if rig.IsFront then cal.CornerMassFront else cal.CornerMassRear
+		end
+	end
+
+	-- True Earth-grade slope normalization along ChassisRoot.CFrame.LookVector whenever >= 2 wheels grounded
+	local earthGStuds = chassisCfg.EarthGravityStudsPerSec2
+	local excessG = math.max(0, cal.Gravity - earthGStuds)
+	local slopeCompTotal = if groundedCount >= 2
+		then cal.Mass * (cal.Gravity - earthGStuds) * rootCF.LookVector.Y
+		else 0
+
+	local driveOut = BusDrivetrainSim.Step(drivetrainState, {
+		Dt = dt,
+		GearId = gearId,
+		ThrottleInput = throttleInput,
+		EffectiveThrottle = effectiveThrottle,
+		BlockedByInterlock = blockedByInterlock,
+		StaticHoldActive = staticHoldActive,
+		IsServiceBraking = isServiceBraking,
+		SpeedMps = speedMps,
+		LookVectorY = rootCF.LookVector.Y,
+		AssemblyMass = cal.Mass,
+		GroundedRearCount = groundedRearCount,
+	})
+	local rearDriveForcePerWheel = driveOut.RearDriveForcePerWheel
+	local rearGovBrakeForcePerWheel = driveOut.RearGovBrakeForcePerWheel
+	local dragDecelStuds = driveOut.DragDecelStuds
 	local latGain = math.min(chassisCfg.LateralGripStiffness, 0.82 / dt)
 	local holdGain = math.min(chassisCfg.StaticHoldDamping, 0.85 / dt)
 	local brakeFactor = math.clamp(airPressureBar / airCfg.NormalTargetBar, 0.45, 1.0)
@@ -514,6 +554,7 @@ local function stepPreSimulation(rawDt: number)
 		rt.SpinAngle = (rt.SpinAngle - (vFwd * dt) / wheelR) % (math.pi * 2)
 
 		local mCorner = if rig.IsFront then cal.CornerMassFront else cal.CornerMassRear
+		local massShare = if groundedMass > 1e-4 then (mCorner / groundedMass) else 0.25
 		local fLong = 0
 		local fLat = 0
 
@@ -530,65 +571,24 @@ local function stepPreSimulation(rawDt: number)
 				fLat *= s
 			end
 		else
-			-- Compensate excess Roblox gravity (196.2 vs 35.0 studs/s^2) on slopes for true 1g grade feel
-			local slopeLongComp = mCorner * excessG * fwdAxis.Y
+			-- Crisp lateral tire cornering force (mu_lat ~ 1.25) + 1g lateral banking compensation
 			local slopeLatComp = mCorner * excessG * rightAxis.Y
-
-			-- Crisp lateral tire cornering force (mu_lat ~ 1.25)
 			local maxLat = chassisCfg.LateralFrictionCoeff * rt.NormalForce
 			fLat = math.clamp(slopeLatComp - vLat * mCorner * latGain, -maxLat, maxLat)
 
-			-- Longitudinal braking / rear-wheel diesel drive / coasting
+			-- Longitudinal: Earth-grade slope comp + rolling/aero drag + braking or rear-wheel drive
+			local slopeLongComp = slopeCompTotal * massShare
 			local maxStopLong = (math.abs(vFwd) * mCorner / dt) * 0.85
-			if isServiceBraking then
-				local brakeDecelSps2 = chassisCfg.ServiceBrakeDecelMps2 * m2s * brakeInput * brakeFactor
-				local brakeMag = math.min(mCorner * brakeDecelSps2, maxStopLong)
-				fLong = slopeLongComp - math.sign(vFwd) * brakeMag
-			elseif gearSpec.Direction == 0 then
-				-- Neutral (N): free coast with gentle rolling resistance
-				local rollMag = math.min(mCorner * chassisCfg.CoastDragDecelMps2 * 0.4 * m2s, maxStopLong * 0.5)
-				fLong = slopeLongComp - math.sign(vFwd) * rollMag
-			else
-				local dir = gearSpec.Direction
-				local maxSps = gearSpec.MaxSpeedStudsPerSec
-				local signedSpeed = forwardSpeedSps * dir
+			local dragForce = math.min(mCorner * dragDecelStuds, maxStopLong * 0.5)
 
-				if effectiveThrottle > 0.01 then
-					if not rig.IsFront then
-						-- Rear-wheel diesel drive (split across RL and RR)
-						if signedSpeed < maxSps then
-							local speedRatio = math.clamp(math.max(signedSpeed, 0) / math.max(maxSps, 1), 0, 1)
-							local torqueCurve = chassisCfg.LowEndTorqueBoost
-								- (chassisCfg.LowEndTorqueBoost - chassisCfg.HighSpeedTorqueFloor) * speedRatio
-							local govFactor = if speedRatio > 0.92 then math.clamp((1 - speedRatio) / 0.08, 0, 1) else 1
-							local driveAccelSps2 = chassisCfg.BaseDriveAccelMps2
-								* m2s
-								* gearSpec.TorqueMultiplier
-								* torqueCurve
-								* effectiveThrottle
-								* govFactor
-							fLong = slopeLongComp + 0.5 * cal.Mass * driveAccelSps2 * dir
-						else
-							local overSps = signedSpeed - maxSps
-							local govBrake = math.min(mCorner * overSps * 4.0, maxStopLong)
-							fLong = slopeLongComp - dir * govBrake
-						end
-					else
-						-- Front wheels free-roll under acceleration
-						local rollMag = math.min(mCorner * chassisCfg.CoastDragDecelMps2 * 0.25 * m2s, maxStopLong * 0.3)
-						fLong = slopeLongComp - math.sign(vFwd) * rollMag
-					end
-				elseif signedSpeed > maxSps and (gearId == "1" or gearId == "2" or gearId == "3") and not rig.IsFront then
-					-- Downhill engine braking in low gears (1, 2, 3)
-					local engBrakeMag = math.min(
-						mCorner * chassisCfg.EngineBrakeDecelMps2 * gearSpec.TorqueMultiplier * m2s,
-						maxStopLong
-					)
-					fLong = slopeLongComp - dir * engBrakeMag
-				else
-					-- Smooth diesel coasting drag
-					local coastMag = math.min(mCorner * chassisCfg.CoastDragDecelMps2 * m2s, maxStopLong * 0.5)
-					fLong = slopeLongComp - math.sign(vFwd) * coastMag
+			if isServiceBraking then
+				local brakeDecelStuds = (chassisCfg.ServiceBrakeDecelMps2 / metersPerStud) * brakeInput * brakeFactor
+				local brakeMag = math.min(mCorner * brakeDecelStuds, maxStopLong)
+				fLong = slopeLongComp - math.sign(vFwd) * brakeMag
+			else
+				fLong = slopeLongComp - math.sign(vFwd) * dragForce
+				if not rig.IsFront then
+					fLong += rearDriveForcePerWheel + rearGovBrakeForcePerWheel
 				end
 			end
 
@@ -658,6 +658,8 @@ function ChassisDriveController.GetTelemetry(): TelemetryData
 	return {
 		SpeedKmh = currentSpeedKmh,
 		Gear = gear,
+		GearDisplay = drivetrainState.GearDisplay,
+		Rpm = drivetrainState.SimulatedRpm,
 		ParkingBrakeOn = park,
 		DoorInterlockActive = doorLock,
 		KneelActive = kneel,
@@ -697,6 +699,7 @@ function ChassisDriveController.OnSeatedChanged(seated: boolean, bus: Model?)
 		currentBraking = false
 		currentThrottle = 0
 		wasBraking = false
+		BusDrivetrainSim.ResetState(drivetrainState)
 	end
 end
 

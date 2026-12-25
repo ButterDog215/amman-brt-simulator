@@ -216,7 +216,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	local L, W, H = dims.LengthStuds, dims.WidthStuds, dims.HeightStuds
 	local halfL, halfW = L / 2, W / 2
 	local sillY = dims.LowFloorSillHeightStuds
-	local chassisGroup = GameConfig.CollisionGroups.BusChassis
+	local chassisColliderGroup = GameConfig.CollisionGroups.BusChassisCollider
 
 	-- Park cleanly in the red BRT lane beside the mock station curb (curb at Z = m2s(7.7))
 	local origin = GameConfig.World.ProvingGroundOrigin
@@ -251,7 +251,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		false,
 		false,
 		chassisCfg.UnderbodyFriction,
-		chassisGroup
+		chassisColliderGroup
 	)
 	-- Start anchored dead-level until a driver sits in the DriverSeat
 	chassisRoot.Anchored = true
@@ -278,7 +278,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		true,
 		true,
 		chassisCfg.UnderbodyFriction,
-		chassisGroup
+		chassisColliderGroup
 	)
 	weldParts(chassisRoot, underbody)
 
@@ -291,7 +291,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		groundCF * CFrame.new(0, colliderY + m2s(0.20), -halfL + m2s(1.60)) * CFrame.Angles(0, 0, math.pi),
 		chassisFolder,
 		chassisCfg.UnderbodyFriction,
-		chassisGroup
+		chassisColliderGroup
 	)
 	weldParts(chassisRoot, frontBevel)
 
@@ -301,7 +301,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		groundCF * CFrame.new(0, colliderY + m2s(0.20), halfL - m2s(1.75)) * CFrame.Angles(0, math.pi, math.pi),
 		chassisFolder,
 		chassisCfg.UnderbodyFriction,
-		chassisGroup
+		chassisColliderGroup
 	)
 	weldParts(chassisRoot, rearBevel)
 
@@ -315,7 +315,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		true,
 		true,
 		chassisCfg.UnderbodyFriction,
-		chassisGroup
+		chassisColliderGroup
 	)
 	weldParts(chassisRoot, upperHull)
 
@@ -329,7 +329,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		false,
 		false,
 		0.2,
-		chassisGroup
+		chassisColliderGroup
 	)
 	weldParts(chassisRoot, floorBallast)
 
@@ -342,7 +342,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		false,
 		false,
 		0.2,
-		chassisGroup
+		chassisColliderGroup
 	)
 	weldParts(chassisRoot, engineBallast)
 

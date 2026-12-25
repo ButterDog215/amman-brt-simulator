@@ -38,6 +38,8 @@ export type GrayboxBusHandle = {
 	Model: Model,
 	Root: Part,
 	DriverSeat: VehicleSeat,
+	DriverSeatPrompt: ProximityPrompt,
+	FrontDoorExteriorPrompt: ProximityPrompt,
 	SteeringWheelMotor: Motor6D,
 	FrontDoor: DoorLeafPair,
 	MiddleDoor: DoorLeafPair,
@@ -266,7 +268,7 @@ local function buildDoorPair(
 		leaf.Massless = true
 		leaf.CanCollide = false
 		leaf.Transparency = if hideBody then 1 else 0.45
-		leaf.CollisionGroup = GameConfig.CollisionGroups.BusChassis
+		leaf.CollisionGroup = GameConfig.CollisionGroups.BusInterior
 		leaf.TopSurface = Enum.SurfaceType.Smooth
 		leaf.BottomSurface = Enum.SurfaceType.Smooth
 		leaf.Parent = parent
@@ -312,9 +314,9 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	local doorsFolder = chassis.DoorsMount
 	local lightsFolder = makeFolder("Lights", exteriorFolder)
 
-	-- Floor deck (always visible even when ShowGrayboxBody = false)
-	local floorThick, roofThick = m2s(0.12), m2s(0.16)
-	makeWeldedPart("LowFloorDeck", Vector3.new(W - wallT, floorThick, L - wallT), CFrame.new(0, sillY - floorThick / 2, 0), groundCF, root, COLOR_CABIN_FLOOR, Enum.Material.SmoothPlastic, cabinFolder, true, 0, false)
+	-- Clean flat low-floor walkable deck (flush at Kent C sill height ~1.14 studs; always visible)
+	local floorThick, roofThick = m2s(0.10), m2s(0.16)
+	makeWeldedPart("LowFloorDeck", Vector3.new(W - wallT * 0.4, floorThick, L - wallT), CFrame.new(0, sillY - floorThick / 2, 0), groundCF, root, COLOR_CABIN_FLOOR, Enum.Material.SmoothPlastic, cabinFolder, true, 0, false)
 
 	-- Outer body shell panels (Massless = true, CanCollide = false; world collision handled by UnderbodyCollider)
 	makeWeldedPart("RoofSlab", Vector3.new(W, roofThick, L), CFrame.new(0, H - roofThick / 2, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
@@ -373,6 +375,30 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	local frontDoor = buildDoorPair("FrontDoor", frontDoorZ, frontDoorW, sillY, doorH, halfW, groundCF, root, doorsFolder)
 	local middleDoor = buildDoorPair("MiddleDoor", midDoorZ, midDoorW, sillY, doorH, halfW, groundCF, root, doorsFolder)
 
+	-- Exterior front-door button beside the front doorway so players can open/close from outside
+	local extDoorBtn = makeWeldedPart(
+		"FrontDoorExteriorButton",
+		Vector3.new(0.08, m2s(0.18), m2s(0.14)),
+		CFrame.new(halfW + 0.03, sillY + m2s(1.05), frontDoorZ - frontDoorW / 2 - m2s(0.22)),
+		groundCF,
+		root,
+		COLOR_BRT_CRIMSON,
+		Enum.Material.SmoothPlastic,
+		doorsFolder,
+		false,
+		0,
+		false
+	)
+	local frontDoorExteriorPrompt = Instance.new("ProximityPrompt")
+	frontDoorExteriorPrompt.Name = "FrontDoorExteriorPrompt"
+	frontDoorExteriorPrompt.ActionText = "Close Front Door"
+	frontDoorExteriorPrompt.ObjectText = "Front Door"
+	frontDoorExteriorPrompt.HoldDuration = 0
+	frontDoorExteriorPrompt.MaxActivationDistance = 10
+	frontDoorExteriorPrompt.RequiresLineOfSight = false
+	frontDoorExteriorPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	frontDoorExteriorPrompt.Parent = extDoorBtn
+
 	-- A-pillar mirror anchors + housings
 	local leftMirrorOffset = BusConfig.Mirrors.LeftAnchorOffset
 	local rightMirrorOffset = BusConfig.Mirrors.RightAnchorOffset
@@ -416,6 +442,16 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	driverSeat:SetAttribute("BusId", chassis.BusId)
 	driverSeat.Parent = cabinFolder
 	weldTo(root, driverSeat)
+
+	local driverSeatPrompt = Instance.new("ProximityPrompt")
+	driverSeatPrompt.Name = "DriverSeatPrompt"
+	driverSeatPrompt.ActionText = "Sit in Driver Seat"
+	driverSeatPrompt.ObjectText = "Otokar Kent C"
+	driverSeatPrompt.HoldDuration = 0
+	driverSeatPrompt.MaxActivationDistance = 9
+	driverSeatPrompt.RequiresLineOfSight = false
+	driverSeatPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	driverSeatPrompt.Parent = driverSeat
 
 	makeWeldedPart("DriverSeatBase", Vector3.new(m2s(0.44), m2s(0.45), m2s(0.44)), CFrame.new(driverX, sillY + m2s(0.225), seatZ), groundCF, root, COLOR_CHARCOAL, Enum.Material.Metal, cabinFolder, false, 0, false)
 
@@ -567,6 +603,8 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 		Model = chassis.Model,
 		Root = root,
 		DriverSeat = driverSeat,
+		DriverSeatPrompt = driverSeatPrompt,
+		FrontDoorExteriorPrompt = frontDoorExteriorPrompt,
 		SteeringWheelMotor = wheelMotor,
 		FrontDoor = frontDoor,
 		MiddleDoor = middleDoor,

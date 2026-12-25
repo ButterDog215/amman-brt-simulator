@@ -21,6 +21,7 @@ export type CollisionGroupsConfig = {
 	Passengers: string,
 	BusInterior: string,
 	BusChassis: string,
+	BusChassisCollider: string,
 	BusWheels: string,
 }
 
@@ -69,6 +70,7 @@ local GameConfig = {
 		Passengers = "Passengers",
 		BusInterior = "BusInterior",
 		BusChassis = "BusChassis",
+		BusChassisCollider = "BusChassisCollider",
 		BusWheels = "BusWheels",
 	}) :: CollisionGroupsConfig,
 }
