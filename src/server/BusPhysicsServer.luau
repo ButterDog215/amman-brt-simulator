@@ -17,6 +17,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BusConfig = require(Shared:WaitForChild("BusConfig"))
+local BusTireModel = require(Shared:WaitForChild("BusTireModel"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
@@ -114,6 +115,7 @@ local function stepUnoccupiedEquilibrium(entry: PhysicsBusEntry, dt: number)
 	local kneelDropStuds = BusConfig.Kneel.DropStuds
 	local brakeGain = math.min(chassisCfg.StaticHoldDamping, 0.75 / dt)
 	local stictionGain = math.min(chassisCfg.LowSpeedStictionDamping, 0.85 / dt)
+	local aboveCrawlSpeed = speed >= BusConfig.Tires.CrawlStictionSpeedStudsPerSec
 
 	for _, corner in ipairs(CORNERS) do
 		local rig = entry.Chassis.Wheels[corner]
@@ -140,14 +142,19 @@ local function stepUnoccupiedEquilibrium(entry: PhysicsBusEntry, dt: number)
 			local mCorner = staticF / g
 			local vFwd = hubVel:Dot(fwdAxis)
 			local vLat = hubVel:Dot(rightAxis)
-			local fLong = mCorner * g * fwdAxis.Y - vFwd * mCorner * brakeGain
-			local fLat = mCorner * g * rightAxis.Y - vLat * mCorner * stictionGain
 			local maxBrake = chassisCfg.StaticHoldFrictionCoeff * fNormal
-			local horizMag = math.sqrt(fLong * fLong + fLat * fLat)
-			if horizMag > maxBrake and horizMag > 1e-4 then
-				local s = maxBrake / horizMag
-				fLong, fLat = fLong * s, fLat * s
-			end
+			local fLong = math.clamp(mCorner * g * fwdAxis.Y - vFwd * mCorner * brakeGain, -maxBrake, maxBrake)
+			local fLat = BusTireModel.ComputeLateralForce(
+				rig.IsFront,
+				fNormal,
+				mCorner,
+				vLat,
+				rightAxis.Y,
+				stictionGain,
+				g,
+				aboveCrawlSpeed,
+				true
+			)
 			rig.ForceActuator.Force = gNorm * fNormal + fwdAxis * fLong + rightAxis * fLat
 		else
 			rig.ForceActuator.Force = Vector3.zero

@@ -66,6 +66,28 @@ export type MirrorModeId = "Both" | "RightOnly" | "Off"
 
 export type KneelStateId = "Level" | "Kneeling" | "Kneeled" | "Raising"
 
+export type SpeedCurvePoint = {
+	SpeedKmh: number,
+	Scale: number,
+}
+
+export type SteeringConfig = {
+	MaxInnerSteerAngleDeg: number,
+	MaxOuterSteerAngleDeg: number,
+	SpeedLockCurve: { SpeedCurvePoint },
+	LockUnwindRate: number,
+	TurnInSpeedStartKmh: number,
+	TurnInSpeedMaxKmh: number,
+	TurnInHighSpeedScale: number,
+	CounterSteerRateMultiplier: number,
+}
+
+export type TiresConfig = {
+	FrontLateralMu: number,
+	RearLateralMu: number,
+	CrawlStictionSpeedStudsPerSec: number,
+}
+
 export type KneelConfig = {
 	KeyCode: Enum.KeyCode,
 	DropMeters: number,
@@ -266,6 +288,31 @@ local KING_LONG_PRESET = table.freeze({
 		AutoUnkneelSpeedKmh = 6.0,
 		AirPressureCostBar = 0.25,
 	}) :: KneelConfig,
+
+	-- Per-vehicle speed-sensitive steering lock taper (full 11.0 m / 53.5 deg lock up to 14 km/h)
+	Steering = table.freeze({
+		MaxInnerSteerAngleDeg = 53.5,
+		MaxOuterSteerAngleDeg = 42.5,
+		SpeedLockCurve = table.freeze({
+			table.freeze({ SpeedKmh = 0.0, Scale = 1.00 }),
+			table.freeze({ SpeedKmh = 14.0, Scale = 1.00 }),
+			table.freeze({ SpeedKmh = 30.0, Scale = 0.48 }),
+			table.freeze({ SpeedKmh = 50.0, Scale = 0.26 }),
+			table.freeze({ SpeedKmh = 80.0, Scale = 0.14 }),
+		}),
+		LockUnwindRate = 7.5,
+		TurnInSpeedStartKmh = 25.0,
+		TurnInSpeedMaxKmh = 80.0,
+		TurnInHighSpeedScale = 0.50,
+		CounterSteerRateMultiplier = 1.0,
+	}) :: SteeringConfig,
+
+	-- Per-vehicle commercial city-bus tire lateral grip caps (~0.55 G avg; front understeer bias)
+	Tires = table.freeze({
+		FrontLateralMu = 0.52,
+		RearLateralMu = 0.58,
+		CrawlStictionSpeedStudsPerSec = 1.5,
+	}) :: TiresConfig,
 })
 
 -- Multi-bus preset table (add Otokar_Vectio_C or other fleet models here)
@@ -287,6 +334,8 @@ local BusConfig = {
 	Performance = ACTIVE_VEHICLE.Performance,
 	Anchors = ACTIVE_VEHICLE.Anchors,
 	Kneel = ACTIVE_VEHICLE.Kneel,
+	Steering = ACTIVE_VEHICLE.Steering,
+	Tires = ACTIVE_VEHICLE.Tires,
 
 	-- Set false to hide outer graybox body panels while leaving floor, wheels, seat & dashboard visible
 	ShowGrayboxBody = true,
@@ -313,8 +362,8 @@ local BusConfig = {
 		UpperBodyBallastDensity = 1.76,
 		UnderbodyFriction = 0.04,
 		-- Tuned on 6.00 m wheelbase & 2.102 m front track for exact 11.0 m (39.29 stud) swept turning radius
-		MaxInnerSteerAngleDeg = 53.5,
-		MaxOuterSteerAngleDeg = 42.5,
+		MaxInnerSteerAngleDeg = ACTIVE_VEHICLE.Steering.MaxInnerSteerAngleDeg,
+		MaxOuterSteerAngleDeg = ACTIVE_VEHICLE.Steering.MaxOuterSteerAngleDeg,
 		StaticCamberDeg = 0,
 		MaxDynamicCasterLeanDeg = 5.5,
 		SteerSpeedSensitivityStartKmh = 18,

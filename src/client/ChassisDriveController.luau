@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BusConfig = require(Shared:WaitForChild("BusConfig"))
+local BusTireModel = require(Shared:WaitForChild("BusTireModel"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
@@ -499,16 +500,14 @@ local function stepPreSimulation(rawDt: number)
 	end
 
 	local kneelEngaged = kneelTarget or kneelAlpha > 0.01
-	local crawlStictionActive = groundedCount > 0
-		and effectiveThrottle <= 0.01
-		and root.AssemblyLinearVelocity.Magnitude < chassisCfg.LowSpeedStictionSpeedStudsPerSec
-		and math.abs(root.AssemblyAngularVelocity.Y) < 0.18
+	local rootSpeedSps = root.AssemblyLinearVelocity.Magnitude
+	local aboveCrawlSpeed = rootSpeedSps >= BusConfig.Tires.CrawlStictionSpeedStudsPerSec
+	local crawlStictionActive = groundedCount > 0 and effectiveThrottle <= 0.01 and not aboveCrawlSpeed and math.abs(root.AssemblyAngularVelocity.Y) < 0.18
 	local hubCenter = if groundedCount > 0 then groundedHubSum / groundedCount else root.Position
 	stictionAnchorPos = if crawlStictionActive then (stictionAnchorPos or hubCenter) else nil
 	local anchorErr = if stictionAnchorPos then (hubCenter - stictionAnchorPos) else Vector3.zero
 
 	local earthGStuds = chassisCfg.EarthGravityStudsPerSec2
-	local excessG = math.max(0, cal.Gravity - earthGStuds)
 	local slopeCompTotal = if groundedCount >= 2 then cal.Mass * (cal.Gravity - earthGStuds) * rootCF.LookVector.Y else 0
 
 	local driveOut = BusDrivetrainSim.Step(drivetrainState, {
@@ -573,13 +572,13 @@ local function stepPreSimulation(rawDt: number)
 				fLong, fLat = fLong * s, fLat * s
 			end
 		else
-			local maxLat = (if crawlStictionActive then chassisCfg.StaticHoldFrictionCoeff else chassisCfg.LateralFrictionCoeff) * rt.NormalForce
-			local slopeLatComp = mCorner * excessG * rightAxis.Y
+			local slopeLatComp = 0
 			if crawlStictionActive then
+				local maxLat = chassisCfg.StaticHoldFrictionCoeff * rt.NormalForce
 				local latErr = math.clamp(anchorErr:Dot(rightAxis), -maxStictionErr, maxStictionErr)
 				fLat = math.clamp(mCorner * cal.Gravity * rightAxis.Y - vLat * mCorner * stictionGain - latErr * mCorner * stictionSpring, -maxLat, maxLat)
 			else
-				fLat = math.clamp(slopeLatComp - vLat * mCorner * latGain, -maxLat, maxLat)
+				fLat, slopeLatComp = BusTireModel.ComputeLateralForce(rig.IsFront, rt.NormalForce, mCorner, vLat, rightAxis.Y, latGain, cal.Gravity, aboveCrawlSpeed)
 			end
 
 			local slopeLongComp = slopeCompTotal * massShare

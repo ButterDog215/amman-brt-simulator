@@ -18,6 +18,7 @@ local BusConfig = require(Shared:WaitForChild("BusConfig"))
 
 export type SteeringState = {
 	SteerPos: number, -- Normalized [-1 (full left), +1 (full right)]
+	EffectiveLockScale: number, -- Smoothed speed-sensitive max-lock multiplier in (0, 1]
 	CenteringActive: boolean,
 	SteerFLRad: number,
 	SteerFRRad: number,
@@ -37,6 +38,7 @@ local BusSteeringSim = {}
 function BusSteeringSim.CreateState(): SteeringState
 	return {
 		SteerPos = 0,
+		EffectiveLockScale = 1,
 		CenteringActive = false,
 		SteerFLRad = 0,
 		SteerFRRad = 0,
@@ -47,6 +49,7 @@ end
 
 function BusSteeringSim.ResetState(state: SteeringState)
 	state.SteerPos = 0
+	state.EffectiveLockScale = 1
 	state.CenteringActive = false
 	state.SteerFLRad = 0
 	state.SteerFRRad = 0
@@ -63,24 +66,49 @@ function BusSteeringSim.RequestCenter(state: SteeringState)
 	end
 end
 
-function BusSteeringSim.ComputeAckermannAnglesRad(steerPos: number, absSpeedKmh: number): (number, number)
-	local chassisCfg = BusConfig.Chassis
+function BusSteeringSim.ComputeSpeedLockScale(absSpeedKmh: number): number
+	local curve = BusConfig.Steering.SpeedLockCurve
+	local count = #curve
+	if count == 0 then
+		return 1.0
+	end
+	if absSpeedKmh <= curve[1].SpeedKmh then
+		return curve[1].Scale
+	end
+	for i = 1, count - 1 do
+		local p0, p1 = curve[i], curve[i + 1]
+		if absSpeedKmh <= p1.SpeedKmh then
+			local span = math.max(p1.SpeedKmh - p0.SpeedKmh, 1e-4)
+			local t = math.clamp((absSpeedKmh - p0.SpeedKmh) / span, 0, 1)
+			local smoothT = t * t * (3 - 2 * t)
+			return p0.Scale + (p1.Scale - p0.Scale) * smoothT
+		end
+	end
+	return curve[count].Scale
+end
+
+function BusSteeringSim.ComputeAckermannAnglesRad(
+	steerPos: number,
+	absSpeedKmh: number,
+	lockScaleOverride: number?
+): (number, number)
+	local steerCfg = BusConfig.Steering
 	local dims = BusConfig.Dimensions
 
-	local speedSpan = math.max(chassisCfg.SteerSpeedSensitivityMaxKmh - chassisCfg.SteerSpeedSensitivityStartKmh, 1)
-	local speedFrac = math.clamp((absSpeedKmh - chassisCfg.SteerSpeedSensitivityStartKmh) / speedSpan, 0, 1)
-	local maxScale = 1 - (1 - chassisCfg.SteerHighSpeedScale) * speedFrac
+	local maxScale = if lockScaleOverride ~= nil
+		then math.clamp(lockScaleOverride, 0.05, 1.0)
+		else BusSteeringSim.ComputeSpeedLockScale(absSpeedKmh)
 
 	local mag = math.abs(steerPos) * maxScale
 	if mag < 0.001 then
 		return 0, 0
 	end
 
-	local innerRad = math.rad(mag * chassisCfg.MaxInnerSteerAngleDeg)
+	local innerRad = math.rad(mag * steerCfg.MaxInnerSteerAngleDeg)
 	local frontTrackM = dims.FrontTrackWidthMeters or dims.TrackWidthMeters
 	local outerRad = math.min(
 		math.atan(dims.WheelbaseMeters / (dims.WheelbaseMeters / math.tan(innerRad) + frontTrackM)),
-		math.rad(chassisCfg.MaxOuterSteerAngleDeg)
+		math.rad(steerCfg.MaxOuterSteerAngleDeg)
 	)
 
 	-- +Y rotation: positive turns LEFT (-X), negative turns RIGHT (+X)
@@ -93,26 +121,33 @@ end
 
 function BusSteeringSim.Step(state: SteeringState, input: SteeringStepInput): SteeringState
 	local chassisCfg = BusConfig.Chassis
+	local steerCfg = BusConfig.Steering
 	local dt = input.Dt
 	local steerInput = input.SteerInput
 	local analogTarget = input.AnalogSteerTarget or 0
 	local absSpeedKmh = math.abs(input.ForwardSpeedKmh)
 
-	-- Speed-dependent multi-turn wheel rate (~1.35s center-to-lock at low speed, ~0.42x at highway speed)
+	-- Gentle speed-scaling on turn-in above 25 km/h while keeping counter-steer responsive
 	local baseRate = 1 / math.max(chassisCfg.SteerLowSpeedFullLockSec, 0.2)
-	local rateSpan = math.max(chassisCfg.SteerTurnRateSpeedMaxKmh - chassisCfg.SteerTurnRateSpeedStartKmh, 1)
-	local rateFrac = math.clamp((absSpeedKmh - chassisCfg.SteerTurnRateSpeedStartKmh) / rateSpan, 0, 1)
-	local turnRate = baseRate * (1 - (1 - chassisCfg.SteerTurnRateHighSpeedScale) * rateFrac)
+	local turnInSpan = math.max(steerCfg.TurnInSpeedMaxKmh - steerCfg.TurnInSpeedStartKmh, 1)
+	local turnInFrac = math.clamp((absSpeedKmh - steerCfg.TurnInSpeedStartKmh) / turnInSpan, 0, 1)
+	local turnInRate = baseRate * (1 - (1 - steerCfg.TurnInHighSpeedScale) * turnInFrac)
+	local counterSteerRate = baseRate * steerCfg.CounterSteerRateMultiplier
 
 	if math.abs(steerInput) > 0.01 then
 		state.CenteringActive = false
-		state.SteerPos = math.clamp(state.SteerPos + math.sign(steerInput) * turnRate * dt, -1, 1)
+		local dir = math.sign(steerInput)
+		local isCounterSteer = math.abs(state.SteerPos) > 0.01 and (dir * state.SteerPos < 0)
+		local activeRate = if isCounterSteer then counterSteerRate else turnInRate
+		state.SteerPos = math.clamp(state.SteerPos + dir * activeRate * dt, -1, 1)
 	elseif math.abs(analogTarget) > 0.005 then
 		-- Analog thumbstick moves SteerPos smoothly toward target angle within speed-sensitive rate limits
 		state.CenteringActive = false
 		local target = math.clamp(analogTarget, -1, 1)
 		local diff = target - state.SteerPos
-		local maxStep = turnRate * dt
+		local isCounterSteer = math.abs(target) < math.abs(state.SteerPos) or (target * state.SteerPos < 0)
+		local activeRate = if isCounterSteer then counterSteerRate else turnInRate
+		local maxStep = activeRate * dt
 		if math.abs(diff) <= maxStep then
 			state.SteerPos = target
 		else
@@ -142,14 +177,19 @@ function BusSteeringSim.Step(state: SteeringState, input: SteeringStepInput): St
 	end
 	-- When |speed| < SteerCasterMinSpeedKmh and no input: hold SteerPos exactly where left (stay-turned at rest)
 
-	local steerFL, steerFR = BusSteeringSim.ComputeAckermannAnglesRad(state.SteerPos, absSpeedKmh)
+	-- Smoothly unwind/relax speed-sensitive max lock so accelerating while holding A/D never snaps
+	local targetLockScale = BusSteeringSim.ComputeSpeedLockScale(absSpeedKmh)
+	local unwindAlpha = 1 - math.exp(-steerCfg.LockUnwindRate * dt)
+	state.EffectiveLockScale = state.EffectiveLockScale + (targetLockScale - state.EffectiveLockScale) * unwindAlpha
+
+	local steerFL, steerFR = BusSteeringSim.ComputeAckermannAnglesRad(state.SteerPos, absSpeedKmh, state.EffectiveLockScale)
 	state.SteerFLRad = steerFL
 	state.SteerFRRad = steerFR
 
-	-- Dynamic caster/kingpin lean around wheel's local forward axis (+Z back):
-	-- Turning LEFT (SteerPos < 0) -> positive Z roll tilts top of tire LEFT (into the turn)
-	state.CasterLeanRad = -state.SteerPos * math.rad(chassisCfg.MaxDynamicCasterLeanDeg)
-	state.SteeringWheelRad = -state.SteerPos * math.rad(chassisCfg.SteeringWheelMaxDeg)
+	-- Dynamic caster/kingpin lean & cockpit steering wheel scale with actual speed-safe front lock
+	local effectiveSteer = state.SteerPos * state.EffectiveLockScale
+	state.CasterLeanRad = -effectiveSteer * math.rad(chassisCfg.MaxDynamicCasterLeanDeg)
+	state.SteeringWheelRad = -effectiveSteer * math.rad(chassisCfg.SteeringWheelMaxDeg)
 
 	return state
 end
