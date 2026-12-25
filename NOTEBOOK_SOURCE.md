@@ -22,7 +22,7 @@ All real-world Otokar Kent C and Amman BRT markings are **kept in full** for aut
 ## 3. Otokar Kent C — 4-Module Simulator Breakdown
 
 ### Module 1: Exterior Static Shell
-* **Body:** 12m 2-axle full low-floor urban bus, flush flat sides, softly rounded front A-pillars with thin vertical white trim, sweeping V-contoured crimson nose, continuous gloss-black glazing band.
+* **Body:** 12m 2-axle full low-floor urban bus, flush flat sides, softly rounded front A-pillars with thin vertical white trim, sweeping V-contoured crimson nose, continuous gloss-black glazing band. **Middle-door placement (Blender Module 1):** positioned directly behind the front-wheel crimson panel, closer to the front axle.
 * **Glazing & Vents:** Panoramic windshield with upper amber LED destination matrix (`99 صويلح المتحف`), stepped-down 2-pane sliding driver window (left), side amber LED display above front-right window (`أمانة عمان الكبرى`), horizontal sliding upper transom vents, rear-left vertical black engine-intake grille.
 * **Asymmetric Rear Fascia:** Left half = vertical stack of horizontal black engine louvers; right half = flush tinted rear window with bottom-edge horizontal red LED 3rd brake light; top-center backup camera pod; corner red LED markers.
 * **Roof Layout:** Front flush dark emergency hatch → central contoured white AC pod with recessed dark 2×2 condenser fan bay → rear flush dark emergency hatch → raised rear white/black exhaust cowl fairing (fleet variant).
@@ -85,3 +85,20 @@ All real-world Otokar Kent C and Amman BRT markings are **kept in full** for aut
   4. **Pass 4 (Buildings & Backdrop):** Sweileh Park, modular Amman limestone buildings (L & R), retaining walls, hillside terrain.
   5. **Pass 5 (AI Traffic & Logic):** AI car traffic paths on flanking streets, NPC passenger boarding/validator loop, route triggers.
 * **Stage 2+ — Sequential Chunk Expansion:** Snap Chunk 2 directly onto `Chunk1_EndSocket`, delete the temporary U-turn loop, and repeat the exact 5-pass loop all the way to Jordan Museum.
+
+---
+
+## 6. Roadmap Additions: Driving Modes, Audio, Optimization & Fleet Expansion
+* **Sim Mode vs. Realism Mode & Interactive Tutorial:**
+  * **Sim Mode (Simple Realistic):** Quick-start setup with automatic parking brake release for immediate pick-up-and-drive sessions.
+  * **Realism Mode (Cold & Dark):** Full manual startup procedure (master power, ignition, air-pressure build, manual parking brake release, cockpit switches).
+  * **~45s Interactive In-Seat Tutorial:** Guided driver onboarding right from the driver's seat that highlights the next glowing cockpit switch or keybind tailored to the player's chosen mode.
+* **Real-World Amman Audio Batch Processing (`M1.8`):** Batch-process real-world Amman / Otokar Kent C audio recordings (engine idle/load, turbo spool, ZF transmission/retarder whine, pneumatic brakes/kneel, door hiss, cabin ambience) into the swap-ready 3D spatial `BusConfig.Audio` slots.
+* **Route 99 Per-Player Optimization Plan:**
+  * Roblox `StreamingEnabled` per-player chunk streaming across the full ~4.2–5.0 km corridor.
+  * Client chunk/LOD controller paired with frustum and occlusion culling.
+  * Reusable modular Amman limestone building kits to minimize unique mesh/texture memory.
+  * Nearby-only mirror proxy syncing so `ViewportFrame` side mirrors only mirror nearby dynamic geometry.
+* **Second Playable Bus — Otokar Vectio C (Post-MVP Fleet Expansion):**
+  * **Otokar Vectio C** (~9.2m midi feeder bus) as the second playable vehicle after the Otokar Kent C.
+  * Reuses the Kent C's modular interior prop kit (seats, yellow stanchions, `STOP` buttons, Amman Vision validator, Kentkart LCD, cockpit switch family) and is configured as a second data-driven vehicle preset in `BusConfig.luau`.
