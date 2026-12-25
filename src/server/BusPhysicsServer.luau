@@ -1,9 +1,10 @@
 --!strict
 --[[
 	BusPhysicsServer.luau
-	Server-side physics authority for drivable Otokar Kent C buses:
-	  - Assigns vehicle network ownership cleanly to the seated driver for zero-lag controls
-	  - Holds bus stationary with parking brake when unoccupied
+	Server-side physics authority for Single-Body Raycast Air-Ride Otokar Kent C buses:
+	  - Keeps unoccupied buses dead-level and rock-solid (anchored when stopped;
+	    lightweight server raycast equilibrium + braking hold if exited while rolling)
+	  - Releases anchor & assigns vehicle network ownership cleanly to the seated driver
 	  - Enforces curbside kneeling rules (only when stopped; auto-relevels before moving)
 	  - Receives throttled BusDriveInput telemetry from seated driver for authoritative
 	    brake lights, reverse lights, air-brake state, and kneel auto-cancel
@@ -12,6 +13,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BusConfig = require(Shared:WaitForChild("BusConfig"))
@@ -23,6 +25,7 @@ local GrayboxBusBuilder = require(script.Parent:WaitForChild("GrayboxBusBuilder"
 local BusStateController = require(script.Parent:WaitForChild("BusStateController"))
 
 type ChassisHandle = BusChassisBuilder.ChassisHandle
+type CornerId = BusChassisBuilder.CornerId
 type GrayboxBusHandle = GrayboxBusBuilder.GrayboxBusHandle
 
 type PhysicsBusEntry = {
@@ -30,27 +33,106 @@ type PhysicsBusEntry = {
 	Chassis: ChassisHandle,
 	VisualHandle: GrayboxBusHandle,
 	CurrentDriver: Player?,
-	KneelAlpha: number,
+	RaycastParams: RaycastParams,
 }
+
+local CORNERS: { CornerId } = { "FL", "FR", "RL", "RR" }
+local UNOCCUPIED_ANCHOR_SPEED_SPS = 1.5
 
 local BusPhysicsServer = {}
 
 local entries: { [string]: PhysicsBusEntry } = {}
 local started = false
 
-local function setWheelHoldBrakes(chassis: ChassisHandle, holdTorque: number)
-	for _, rig in pairs(chassis.Wheels) do
-		rig.WheelMotor.AngularVelocity = 0
-		rig.WheelMotor.MotorMaxTorque = holdTorque
+local function zeroWheelForces(chassis: ChassisHandle)
+	for _, corner in ipairs(CORNERS) do
+		chassis.Wheels[corner].ForceActuator.Force = Vector3.zero
 	end
 end
 
 local function setNetworkOwnerSafe(part: BasePart, owner: Player?)
 	pcall(function()
-		if part:CanSetNetworkOwnership() then
+		if not part.Anchored and part:CanSetNetworkOwnership() then
 			part:SetNetworkOwner(owner)
 		end
 	end)
+end
+
+local function anchorDeadLevel(chassis: ChassisHandle)
+	zeroWheelForces(chassis)
+	chassis.Root.AssemblyLinearVelocity = Vector3.zero
+	chassis.Root.AssemblyAngularVelocity = Vector3.zero
+	chassis.Root.Anchored = true
+end
+
+local function stepUnoccupiedEquilibrium(entry: PhysicsBusEntry, dt: number)
+	local root = entry.Chassis.Root
+	if root.Anchored then
+		return
+	end
+
+	local speed = root.AssemblyLinearVelocity.Magnitude
+	local angSpeed = root.AssemblyAngularVelocity.Magnitude
+	if speed < UNOCCUPIED_ANCHOR_SPEED_SPS and angSpeed < 0.25 then
+		anchorDeadLevel(entry.Chassis)
+		return
+	end
+
+	local mass = root.AssemblyMass
+	if mass <= 0 or mass >= 1e9 or mass ~= mass then
+		return
+	end
+
+	local suspCfg = BusConfig.Suspension
+	local chassisCfg = BusConfig.Chassis
+	local wheelR = BusConfig.Dimensions.WheelRadiusStuds
+	local g = Workspace.Gravity
+	local weight = mass * g
+	local comLocal = root.CFrame:PointToObjectSpace(root.AssemblyCenterOfMass)
+	local frontZ = entry.Chassis.Wheels.FL.LocalZ
+	local rearZ = entry.Chassis.Wheels.RL.LocalZ
+	local wheelbase = math.max(math.abs(rearZ - frontZ), 1.0)
+	local dFront = math.clamp(math.abs(comLocal.Z - frontZ), 0.1, wheelbase - 0.1)
+	local dRear = math.clamp(math.abs(rearZ - comLocal.Z), 0.1, wheelbase - 0.1)
+
+	local fFront = (weight * (dRear / wheelbase)) * 0.5
+	local fRear = (weight * (dFront / wheelbase)) * 0.5
+	local kFront = fFront / suspCfg.TargetStaticCompressionStuds
+	local kRear = fRear / suspCfg.TargetStaticCompressionStuds
+	local cFront = suspCfg.DampingRatio * 2 * math.sqrt(kFront * (fFront / g))
+	local cRear = suspCfg.DampingRatio * 2 * math.sqrt(kRear * (fRear / g))
+
+	local upVec = root.CFrame.UpVector
+	local maxRayDist = suspCfg.FreeSpringLengthStuds + wheelR
+	local brakeGain = math.min(chassisCfg.StaticHoldDamping, 0.75 / dt)
+
+	for _, corner in ipairs(CORNERS) do
+		local rig = entry.Chassis.Wheels[corner]
+		local hubPos = rig.HubAttachment.WorldPosition
+		local castOrigin = hubPos + upVec * suspCfg.CastOriginUpOffsetStuds
+		local result = Workspace:Raycast(castOrigin, -upVec * maxRayDist, entry.RaycastParams)
+		if result then
+			local springLen = result.Distance - wheelR
+			local comp = math.max(0, suspCfg.FreeSpringLengthStuds - springLen)
+			local hubVel = root:GetVelocityAtPosition(hubPos)
+			local vUp = hubVel:Dot(upVec)
+			local k = if rig.IsFront then kFront else kRear
+			local c = if rig.IsFront then cFront else cRear
+			local staticF = if rig.IsFront then fFront else fRear
+			local fNormal = math.clamp(k * comp - c * vUp, 0, staticF * suspCfg.MaxWheelForceMultiplier)
+
+			local mCorner = staticF / g
+			local horizVel = hubVel - upVec * vUp
+			local fBrake = -horizVel * mCorner * brakeGain
+			local maxBrake = chassisCfg.StaticHoldFrictionCoeff * fNormal
+			if fBrake.Magnitude > maxBrake and fBrake.Magnitude > 1e-4 then
+				fBrake = fBrake.Unit * maxBrake
+			end
+			rig.ForceActuator.Force = upVec * fNormal + fBrake
+		else
+			rig.ForceActuator.Force = Vector3.zero
+		end
+	end
 end
 
 local function onSeatOccupantChanged(entry: PhysicsBusEntry)
@@ -66,16 +148,18 @@ local function onSeatOccupantChanged(entry: PhysicsBusEntry)
 	end
 
 	entry.CurrentDriver = newDriver
-	setNetworkOwnerSafe(entry.Chassis.Root, newDriver)
 
-	if not newDriver then
-		-- Clear service brake flag and hold firmly with parking brake while unoccupied
+	if newDriver then
+		-- Release anchor and hand network ownership cleanly to the seated driver
+		entry.Chassis.Root.Anchored = false
+		setNetworkOwnerSafe(entry.Chassis.Root, newDriver)
+	else
+		-- Clear service brake flag and take server ownership; anchor immediately if stopped
 		BusStateController.SetDriveTelemetry(entry.BusId, false, nil, nil)
-		local state = BusStateController.GetState(entry.BusId)
-		local holdTorque = if state and state.ParkingBrakeOn
-			then BusConfig.AirBrakes.ParkingBrakeTorque
-			else BusConfig.Chassis.CoastDragTorque
-		setWheelHoldBrakes(entry.Chassis, holdTorque)
+		setNetworkOwnerSafe(entry.Chassis.Root, nil)
+		if entry.Chassis.Root.AssemblyLinearVelocity.Magnitude < UNOCCUPIED_ANCHOR_SPEED_SPS then
+			anchorDeadLevel(entry.Chassis)
+		end
 	end
 end
 
@@ -96,7 +180,7 @@ local function handleDriveInput(player: Player, busId: unknown, payload: unknown
 		else nil
 	local airLow = if typeof(data.AirPressureLow) == "boolean" then data.AirPressureLow else nil
 
-	-- Auto-relevel curbside kneeling when driver applies throttle to move (doors closed, park brake off, drive/reverse gear)
+	-- Auto-relevel curbside kneeling when driver applies throttle to move
 	if throttle > 0.08 then
 		local state = BusStateController.GetState(busId)
 		if
@@ -115,18 +199,22 @@ local function handleDriveInput(player: Player, busId: unknown, payload: unknown
 end
 
 function BusPhysicsServer.RegisterBus(chassis: ChassisHandle, visualHandle: GrayboxBusHandle)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	params.FilterDescendantsInstances = { chassis.Model }
+
 	local entry: PhysicsBusEntry = {
 		BusId = chassis.BusId,
 		Chassis = chassis,
 		VisualHandle = visualHandle,
 		CurrentDriver = nil,
-		KneelAlpha = 0,
+		RaycastParams = params,
 	}
 	entries[chassis.BusId] = entry
 
-	-- Start server-owned with parking brake engaged
-	setNetworkOwnerSafe(chassis.Root, nil)
-	setWheelHoldBrakes(chassis, BusConfig.AirBrakes.ParkingBrakeTorque)
+	-- Start anchored dead-level until a driver sits in the DriverSeat
+	anchorDeadLevel(chassis)
 
 	visualHandle.DriverSeat:GetPropertyChangedSignal("Occupant"):Connect(function()
 		onSeatOccupantChanged(entry)
@@ -143,9 +231,18 @@ function BusPhysicsServer.Start()
 	driveInputEvent.OnServerEvent:Connect(handleDriveInput)
 
 	local suspCfg = BusConfig.Suspension
-	local kneelRate = 1 / math.max(suspCfg.KneelTransitionSeconds, 0.2)
+	local maxDt = BusConfig.Chassis.MaxPhysicsStepDt
 
-	RunService.Heartbeat:Connect(function(dt: number)
+	RunService.PreSimulation:Connect(function(rawDt: number)
+		local dt = math.min(math.max(rawDt, 1 / 240), maxDt)
+		for _, entry in pairs(entries) do
+			if entry.CurrentDriver == nil and not entry.Chassis.Root.Anchored then
+				stepUnoccupiedEquilibrium(entry, dt)
+			end
+		end
+	end)
+
+	RunService.Heartbeat:Connect(function()
 		for _, entry in pairs(entries) do
 			local state = BusStateController.GetState(entry.BusId)
 			if not state then
@@ -168,27 +265,6 @@ function BusPhysicsServer.Start()
 			model:SetAttribute("Gear", state.Gear)
 			model:SetAttribute("ParkingBrakeOn", state.ParkingBrakeOn)
 			model:SetAttribute("DoorInterlockActive", state.DoorInterlockActive)
-
-			-- When unoccupied (server-owned), smoothly drive curbside kneeling springs & hold brakes here
-			if entry.CurrentDriver == nil then
-				local targetAlpha = if state.KneelActive then 1 else 0
-				if entry.KneelAlpha < targetAlpha then
-					entry.KneelAlpha = math.min(targetAlpha, entry.KneelAlpha + kneelRate * dt)
-				elseif entry.KneelAlpha > targetAlpha then
-					entry.KneelAlpha = math.max(targetAlpha, entry.KneelAlpha - kneelRate * dt)
-				end
-
-				local rightFreeLen = suspCfg.FreeLengthStuds - suspCfg.KneelSpringDropStuds * entry.KneelAlpha
-				entry.Chassis.Wheels.FR.Spring.FreeLength = rightFreeLen
-				entry.Chassis.Wheels.RR.Spring.FreeLength = rightFreeLen
-				entry.Chassis.Wheels.FL.Spring.FreeLength = suspCfg.FreeLengthStuds
-				entry.Chassis.Wheels.RL.Spring.FreeLength = suspCfg.FreeLengthStuds
-
-				local holdTorque = if state.ParkingBrakeOn or state.DoorInterlockActive
-					then BusConfig.AirBrakes.ParkingBrakeTorque
-					else BusConfig.Chassis.CoastDragTorque
-				setWheelHoldBrakes(entry.Chassis, holdTorque)
-			end
 		end
 	end)
 end

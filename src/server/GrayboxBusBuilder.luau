@@ -108,9 +108,9 @@ local function makeWeldedPart(
 	part.Material = material
 	part.Anchored = false
 	part.Massless = true
-	part.CanCollide = if hideBody then false elseif canCollide ~= nil then canCollide else true
+	part.CanCollide = if hideBody then false elseif canCollide ~= nil then canCollide else false
 	part.Transparency = if hideBody then 1 else (transparency or 0)
-	part.CollisionGroup = GameConfig.CollisionGroups.BusChassis
+	part.CollisionGroup = if canCollide == true then GameConfig.CollisionGroups.BusInterior else GameConfig.CollisionGroups.BusChassis
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
@@ -171,18 +171,23 @@ end
 local function buildVisualWheels(chassis: ChassisHandle)
 	local dims = BusConfig.Dimensions
 	local wheelDia = dims.TireDiameterStuds
-	local wheelW = dims.TireWidthStuds
+	local frontW = dims.TireWidthStuds
+	local rearW = dims.RearDualTireWidthStuds
 	local wheelGroup = GameConfig.CollisionGroups.BusWheels
 
 	for _, corner in ipairs({ "FL", "FR", "RL", "RR" } :: { CornerId }) do
 		local rig = chassis.Wheels[corner]
 		local mount = rig.VisualMount
+		local wheelW = if rig.IsFront then frontW else rearW
+		-- Inset wider rear dual tires slightly inward so outer sidewall sits flush inside the 2.55m body skirt
+		local lateralInset = if rig.IsFront then 0 else (if rig.IsRight then -0.18 else 0.18)
+		local meshCF = mount.CFrame * CFrame.new(lateralInset, 0, 0)
 
 		local tire = Instance.new("Part")
 		tire.Name = `TireMesh_{corner}`
 		tire.Shape = Enum.PartType.Cylinder
 		tire.Size = Vector3.new(wheelW, wheelDia, wheelDia)
-		tire.CFrame = mount.CFrame
+		tire.CFrame = meshCF
 		tire.Color = COLOR_TIRE
 		tire.Material = Enum.Material.Rubber
 		tire.Anchored = false
@@ -196,7 +201,7 @@ local function buildVisualWheels(chassis: ChassisHandle)
 		rim.Name = `RimMesh_{corner}`
 		rim.Shape = Enum.PartType.Cylinder
 		rim.Size = Vector3.new(wheelW + 0.04, wheelDia * 0.58, wheelDia * 0.58)
-		rim.CFrame = mount.CFrame
+		rim.CFrame = meshCF
 		rim.Color = COLOR_RIM
 		rim.Material = Enum.Material.Metal
 		rim.Anchored = false
@@ -210,7 +215,7 @@ local function buildVisualWheels(chassis: ChassisHandle)
 		local spoke = Instance.new("Part")
 		spoke.Name = `RimSpoke_{corner}`
 		spoke.Size = Vector3.new(wheelW + 0.07, wheelDia * 0.44, 0.16)
-		spoke.CFrame = mount.CFrame
+		spoke.CFrame = meshCF
 		spoke.Color = COLOR_RIM_HUB
 		spoke.Material = Enum.Material.Metal
 		spoke.Anchored = false
@@ -259,7 +264,7 @@ local function buildDoorPair(
 		leaf.Material = Enum.Material.Glass
 		leaf.Anchored = false
 		leaf.Massless = true
-		leaf.CanCollide = not hideBody
+		leaf.CanCollide = false
 		leaf.Transparency = if hideBody then 1 else 0.45
 		leaf.CollisionGroup = GameConfig.CollisionGroups.BusChassis
 		leaf.TopSurface = Enum.SurfaceType.Smooth
@@ -311,8 +316,8 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	local floorThick, roofThick = m2s(0.12), m2s(0.16)
 	makeWeldedPart("LowFloorDeck", Vector3.new(W - wallT, floorThick, L - wallT), CFrame.new(0, sillY - floorThick / 2, 0), groundCF, root, COLOR_CABIN_FLOOR, Enum.Material.SmoothPlastic, cabinFolder, true, 0, false)
 
-	-- Outer body shell panels (hidden when BusConfig.ShowGrayboxBody = false)
-	makeWeldedPart("RoofSlab", Vector3.new(W, roofThick, L), CFrame.new(0, H - roofThick / 2, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
+	-- Outer body shell panels (Massless = true, CanCollide = false; world collision handled by UnderbodyCollider)
+	makeWeldedPart("RoofSlab", Vector3.new(W, roofThick, L), CFrame.new(0, H - roofThick / 2, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 	makeWeldedPart("RoofCrimsonStripeL", Vector3.new(0.08, m2s(0.24), L), CFrame.new(-halfW - 0.02, H - m2s(0.22), 0), groundCF, root, COLOR_BRT_CRIMSON, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 	makeWeldedPart("RoofCrimsonStripeR", Vector3.new(0.08, m2s(0.24), L), CFrame.new(halfW + 0.02, H - m2s(0.22), 0), groundCF, root, COLOR_BRT_CRIMSON, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 
@@ -323,10 +328,10 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	local windowY = sillY + lowerH + windowH / 2
 	local headerY = sillY + lowerH + windowH + headerH / 2
 
-	makeWeldedPart("LeftLowerWall", Vector3.new(wallT, lowerH, L), CFrame.new(-halfW + wallT / 2, lowerY, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
+	makeWeldedPart("LeftLowerWall", Vector3.new(wallT, lowerH, L), CFrame.new(-halfW + wallT / 2, lowerY, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 	makeWeldedPart("LeftSkirtCrimson", Vector3.new(0.06, m2s(0.28), L), CFrame.new(-halfW - 0.01, sillY + m2s(0.20), 0), groundCF, root, COLOR_BRT_CRIMSON, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
-	makeWeldedPart("LeftWindowGlass", Vector3.new(wallT * 0.6, windowH, L - m2s(0.6)), CFrame.new(-halfW + wallT / 2, windowY, 0), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, true, 0.72, true)
-	makeWeldedPart("LeftUpperHeader", Vector3.new(wallT, headerH, L), CFrame.new(-halfW + wallT / 2, headerY, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
+	makeWeldedPart("LeftWindowGlass", Vector3.new(wallT * 0.6, windowH, L - m2s(0.6)), CFrame.new(-halfW + wallT / 2, windowY, 0), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, false, 0.72, true)
+	makeWeldedPart("LeftUpperHeader", Vector3.new(wallT, headerH, L), CFrame.new(-halfW + wallT / 2, headerY, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 
 	-- Right wall (+X, curbside) segmented around Front Door & Middle Door cutouts
 	local doorH = m2s(2.15)
@@ -340,26 +345,26 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	}) do
 		local segLen = seg.Z2 - seg.Z1
 		local segZ = (seg.Z1 + seg.Z2) / 2
-		makeWeldedPart(`{seg.Name}_Lower`, Vector3.new(wallT, lowerH, segLen), CFrame.new(halfW - wallT / 2, lowerY, segZ), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
-		makeWeldedPart(`{seg.Name}_Glass`, Vector3.new(wallT * 0.6, windowH, segLen), CFrame.new(halfW - wallT / 2, windowY, segZ), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, true, 0.72, true)
+		makeWeldedPart(`{seg.Name}_Lower`, Vector3.new(wallT, lowerH, segLen), CFrame.new(halfW - wallT / 2, lowerY, segZ), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
+		makeWeldedPart(`{seg.Name}_Glass`, Vector3.new(wallT * 0.6, windowH, segLen), CFrame.new(halfW - wallT / 2, windowY, segZ), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, false, 0.72, true)
 		makeWeldedPart(`{seg.Name}_Skirt`, Vector3.new(0.06, m2s(0.28), segLen), CFrame.new(halfW + 0.01, sillY + m2s(0.20), segZ), groundCF, root, COLOR_BRT_CRIMSON, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 	end
 
 	local doorHeaderH = math.max(H - sillY - doorH - roofThick, 0.4)
-	makeWeldedPart("RightUpperHeader", Vector3.new(wallT, doorHeaderH, L), CFrame.new(halfW - wallT / 2, sillY + doorH + doorHeaderH / 2, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
+	makeWeldedPart("RightUpperHeader", Vector3.new(wallT, doorHeaderH, L), CFrame.new(halfW - wallT / 2, sillY + doorH + doorHeaderH / 2, 0), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 
 	-- Front wall (-Z) & Rear wall (+Z)
 	local frontMaskH, windshieldH = m2s(0.88), m2s(1.48)
 	local destBoxH = math.max(H - sillY - frontMaskH - windshieldH - roofThick, 0.5)
-	makeWeldedPart("FrontLowerMask", Vector3.new(W, frontMaskH, wallT), CFrame.new(0, sillY + frontMaskH / 2, -halfL + wallT / 2), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
+	makeWeldedPart("FrontLowerMask", Vector3.new(W, frontMaskH, wallT), CFrame.new(0, sillY + frontMaskH / 2, -halfL + wallT / 2), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 	makeWeldedPart("FrontBumper", Vector3.new(W + 0.08, m2s(0.32), m2s(0.18)), CFrame.new(0, sillY + m2s(0.16), -halfL - m2s(0.04)), groundCF, root, COLOR_BRT_CRIMSON, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
-	makeWeldedPart("FrontWindshield", Vector3.new(W - wallT * 2, windshieldH, wallT * 0.5), CFrame.new(0, sillY + frontMaskH + windshieldH / 2, -halfL + wallT / 2), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, true, 0.80, true)
-	makeWeldedPart("FrontDestHeader", Vector3.new(W, destBoxH, wallT), CFrame.new(0, sillY + frontMaskH + windshieldH + destBoxH / 2, -halfL + wallT / 2), groundCF, root, COLOR_CHARCOAL, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
+	makeWeldedPart("FrontWindshield", Vector3.new(W - wallT * 2, windshieldH, wallT * 0.5), CFrame.new(0, sillY + frontMaskH + windshieldH / 2, -halfL + wallT / 2), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, false, 0.80, true)
+	makeWeldedPart("FrontDestHeader", Vector3.new(W, destBoxH, wallT), CFrame.new(0, sillY + frontMaskH + windshieldH + destBoxH / 2, -halfL + wallT / 2), groundCF, root, COLOR_CHARCOAL, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
 
 	local rearLowerH = m2s(1.55)
 	local rearGlassH = math.max(H - sillY - rearLowerH - roofThick - m2s(0.25), 0.8)
-	makeWeldedPart("RearEnginePanel", Vector3.new(W, rearLowerH, wallT), CFrame.new(0, sillY + rearLowerH / 2, halfL - wallT / 2), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, true, 0, true)
-	makeWeldedPart("RearWindowGlass", Vector3.new(W - wallT * 2, rearGlassH, wallT * 0.5), CFrame.new(0, sillY + rearLowerH + rearGlassH / 2, halfL - wallT / 2), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, true, 0.68, true)
+	makeWeldedPart("RearEnginePanel", Vector3.new(W, rearLowerH, wallT), CFrame.new(0, sillY + rearLowerH / 2, halfL - wallT / 2), groundCF, root, COLOR_BODY_WHITE, Enum.Material.SmoothPlastic, exteriorFolder, false, 0, true)
+	makeWeldedPart("RearWindowGlass", Vector3.new(W - wallT * 2, rearGlassH, wallT * 0.5), CFrame.new(0, sillY + rearLowerH + rearGlassH / 2, halfL - wallT / 2), groundCF, root, COLOR_GLASS, Enum.Material.Glass, exteriorFolder, false, 0.68, true)
 
 	-- Visual placeholder tires & rims welded onto WheelVisualFL/FR/RL/RR
 	buildVisualWheels(chassis)
@@ -388,9 +393,9 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	-- Cabin interior placeholders + Driver VehicleSeat (always visible)
 	local driverX = -m2s(0.72)
 	local seatZ = -halfL + m2s(1.52)
-	makeWeldedPart("DriverPartition", Vector3.new(m2s(0.95), m2s(1.75), m2s(0.08)), CFrame.new(driverX + m2s(0.04), sillY + m2s(0.88), seatZ + m2s(0.68)), groundCF, root, COLOR_CHARCOAL, Enum.Material.SmoothPlastic, cabinFolder, true, 0, true)
+	makeWeldedPart("DriverPartition", Vector3.new(m2s(0.95), m2s(1.75), m2s(0.08)), CFrame.new(driverX + m2s(0.04), sillY + m2s(0.88), seatZ + m2s(0.68)), groundCF, root, COLOR_CHARCOAL, Enum.Material.SmoothPlastic, cabinFolder, false, 0, true)
 	for i = 0, 4 do
-		makeWeldedPart(`LeftSeatBlock_{i + 1}`, Vector3.new(m2s(0.82), m2s(0.46), m2s(0.55)), CFrame.new(-halfW + m2s(0.54), sillY + m2s(0.23), -m2s(2.4) + i * m2s(1.65)), groundCF, root, COLOR_SEAT_FABRIC, Enum.Material.Fabric, cabinFolder, true, 0, true)
+		makeWeldedPart(`LeftSeatBlock_{i + 1}`, Vector3.new(m2s(0.82), m2s(0.46), m2s(0.55)), CFrame.new(-halfW + m2s(0.54), sillY + m2s(0.23), -m2s(2.4) + i * m2s(1.65)), groundCF, root, COLOR_SEAT_FABRIC, Enum.Material.Fabric, cabinFolder, false, 0, true)
 	end
 
 	local driverSeat = Instance.new("VehicleSeat")
@@ -402,7 +407,7 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	driverSeat.Anchored = false
 	driverSeat.Massless = true
 	driverSeat.CanCollide = true
-	driverSeat.CollisionGroup = GameConfig.CollisionGroups.BusChassis
+	driverSeat.CollisionGroup = GameConfig.CollisionGroups.BusInterior
 	driverSeat.MaxSpeed = 0
 	driverSeat.Torque = 0
 	driverSeat.TurnSpeed = 0
@@ -466,7 +471,7 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	local dashY = sillY + m2s(0.78)
 	local panelCF = CFrame.new(driverX + m2s(0.24), dashY, dashZ) * CFrame.Angles(math.rad(34), 0, 0)
 
-	makeWeldedPart("DashMainBody", Vector3.new(m2s(1.38), m2s(0.50), m2s(0.52)), CFrame.new(driverX + m2s(0.24), sillY + m2s(0.48), dashZ - m2s(0.06)), groundCF, root, COLOR_DASH_DARK, Enum.Material.SmoothPlastic, dashFolder, true, 0, false)
+	makeWeldedPart("DashMainBody", Vector3.new(m2s(1.38), m2s(0.50), m2s(0.52)), CFrame.new(driverX + m2s(0.24), sillY + m2s(0.48), dashZ - m2s(0.06)), groundCF, root, COLOR_DASH_DARK, Enum.Material.SmoothPlastic, dashFolder, false, 0, false)
 	makeWeldedPart("DashSwitchDeck", Vector3.new(m2s(1.32), 0.08, m2s(0.46)), panelCF, groundCF, root, COLOR_CHARCOAL, Enum.Material.SmoothPlastic, dashFolder, false, 0, false)
 
 	-- Lowered & leveled city-bus steering column & rotating 3D steering wheel (clear of DriverPOV windshield)

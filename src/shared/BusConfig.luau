@@ -67,9 +67,10 @@ local REAR_OVERHANG_M = 3.62 -- 12.93 studs
 local TRACK_WIDTH_M = 2.10 -- 7.50 studs (tire center-to-center)
 local TIRE_DIAMETER_M = 0.96 -- 3.43 studs (275/70 R22.5)
 local WHEEL_RADIUS_M = TIRE_DIAMETER_M * 0.5 -- 0.48m (1.71 studs)
-local TIRE_WIDTH_M = 0.275 -- 0.98 studs
+local TIRE_WIDTH_M = 0.275 -- 0.98 studs (front single tire)
+local REAR_DUAL_TIRE_WIDTH_M = 0.546 -- 1.95 studs (rear dual tires)
 local LOW_FLOOR_SILL_M = 0.32
-local KNEEL_DROP_M = 0.07
+local KNEEL_DROP_M = 0.322 -- ~1.15 studs curbside kneeling drop
 local TURNING_RADIUS_M = 12.0
 
 local BusConfig = {
@@ -89,6 +90,7 @@ local BusConfig = {
 		TireDiameterMeters = TIRE_DIAMETER_M,
 		WheelRadiusMeters = WHEEL_RADIUS_M,
 		TireWidthMeters = TIRE_WIDTH_M,
+		RearDualTireWidthMeters = REAR_DUAL_TIRE_WIDTH_M,
 		LowFloorSillHeightMeters = LOW_FLOOR_SILL_M,
 		KneeledSillHeightMeters = LOW_FLOOR_SILL_M - KNEEL_DROP_M,
 		TurningRadiusMeters = TURNING_RADIUS_M,
@@ -103,6 +105,7 @@ local BusConfig = {
 		TireDiameterStuds = m2s(TIRE_DIAMETER_M),
 		WheelRadiusStuds = m2s(WHEEL_RADIUS_M),
 		TireWidthStuds = m2s(TIRE_WIDTH_M),
+		RearDualTireWidthStuds = m2s(REAR_DUAL_TIRE_WIDTH_M),
 		LowFloorSillHeightStuds = m2s(LOW_FLOOR_SILL_M),
 		KneeledSillHeightStuds = m2s(LOW_FLOOR_SILL_M - KNEEL_DROP_M),
 		TurningRadiusStuds = m2s(TURNING_RADIUS_M),
@@ -121,55 +124,57 @@ local BusConfig = {
 		MaxSpeedToOpenStudsPerSec = kmh2sps(2.0),
 	}),
 
-	-- Custom Roblox Constraint Chassis tuning (no A-Chassis)
+	-- Single-Body Raycast Air-Ride Chassis & Custom Tire Physics tuning
 	Chassis = table.freeze({
 		TargetMassKg = 12800,
-		TargetChassisDensity = 0.35,
-		FloorBallastDensity = 1.75,
-		EngineBallastDensity = 2.05,
-		RoofAcBallastDensity = 0.42,
-		TireDensity = 1.25,
-		TireFriction = 1.45,
-		TireFrictionWeight = 10.0,
+		TargetChassisDensity = 0.30,
+		FloorBallastDensity = 1.60,
+		EngineBallastDensity = 0.95,
+		UnderbodyFriction = 0.04,
 		MaxInnerSteerAngleDeg = 53,
 		MaxOuterSteerAngleDeg = 42,
 		StaticCamberDeg = 0,
 		MaxDynamicCasterLeanDeg = 5.5,
-		CompressionCamberDegPerStud = 1.5,
 		SteerSpeedSensitivityStartKmh = 18,
 		SteerSpeedSensitivityMaxKmh = 75,
 		SteerHighSpeedScale = 0.34,
-		SteerResponseRate = 3.4,
-		SteerReturnRate = 5.0,
+		SteerResponseRate = 4.2,
+		SteerReturnRate = 5.8,
 		SteeringWheelMaxDeg = 540,
-		SteerServoMaxTorque = 1200000,
-		SteerServoAngularSpeed = 7.5,
 		DoorOpenThrottleInterlock = true,
-		BaseDriveTorque = 36000,
-		LowEndTorqueBoost = 1.55,
-		CoastDragTorque = 1800,
-		EngineBrakeTorque = 16000,
-		HillAssistGradeTolerance = 0.08,
+		LateralFrictionCoeff = 1.25,
+		LongitudinalFrictionCoeff = 1.35,
+		StaticHoldFrictionCoeff = 1.65,
+		LateralGripStiffness = 14.0,
+		StaticHoldDamping = 26.0,
+		StaticHoldSpeedThresholdKmh = 0.6,
+		BaseDriveAccelMps2 = 1.65,
+		LowEndTorqueBoost = 1.35,
+		HighSpeedTorqueFloor = 0.62,
+		ServiceBrakeDecelMps2 = 5.0,
+		CoastDragDecelMps2 = 0.35,
+		EngineBrakeDecelMps2 = 1.6,
+		RealWorldGravityMps2 = 9.81,
+		MaxPhysicsStepDt = 1 / 30,
 	}),
 
-	-- Kent C air-ride suspension and curbside kneeling targets
+	-- Mathematically balanced Raycast Air-Ride Suspension & Curbside Kneeling
 	Suspension = table.freeze({
-		TopMountOffsetYStuds = m2s(0.92), -- Height of upper spring mount above ground at design ride
-		FreeLengthStuds = m2s(0.60),
-		RideHeightStuds = m2s(0.44),
-		MinLengthStuds = m2s(0.24),
-		MaxLengthStuds = m2s(0.66),
+		HubForceOffsetYStuds = -0.55, -- Slightly below CoM for natural corner roll & brake dive
+		CastOriginUpOffsetStuds = 3.40, -- Cast starts ~3.99 studs above ground (inside wheel arch)
+		RestSpringLengthStuds = (m2s(LOW_FLOOR_SILL_M) - 0.55 + 3.40) - m2s(WHEEL_RADIUS_M),
+		TargetStaticCompressionStuds = 0.90,
+		FreeSpringLengthStuds = ((m2s(LOW_FLOOR_SILL_M) - 0.55 + 3.40) - m2s(WHEEL_RADIUS_M)) + 0.90,
+		MinSpringLengthStuds = 0.55,
+		DampingRatio = 0.65,
+		BumpStopMultiplier = 3.5,
+		MaxWheelForceMultiplier = 4.5,
+		AntiRollRatioFront = 0.38,
+		AntiRollRatioRear = 0.48,
 		KneelDropMeters = KNEEL_DROP_M,
-		KneelDropStuds = m2s(KNEEL_DROP_M),
-		KneelSpringDropStuds = m2s(KNEEL_DROP_M * 1.45),
+		KneelDropStuds = 1.15,
 		KneelTransitionSeconds = 1.6,
 		KneelMaxSpeedKmh = 2.0,
-		StiffnessFront = 29000,
-		StiffnessRear = 38500,
-		DampingFront = 2200,
-		DampingRear = 2950,
-		MaxForce = 320000,
-		AntiRollStiffness = 18000,
 	}),
 
 	-- Pneumatic air-brake system targets (~8.5 bar normal operating pressure)
@@ -221,8 +226,8 @@ local BusConfig = {
 				Id = "3",
 				Label = "3 (Arterial)",
 				Direction = 1,
-				MaxSpeedKmh = 56,
-				MaxSpeedStudsPerSec = kmh2sps(56),
+				MaxSpeedKmh = 55,
+				MaxSpeedStudsPerSec = kmh2sps(55),
 				TorqueMultiplier = 1.10,
 			}) :: GearSpec,
 			["D"] = table.freeze({

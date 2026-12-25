@@ -1,14 +1,16 @@
 --!strict
 --[[
 	BusChassisBuilder.luau
-	Builds the unanchored 1:1 Otokar Kent C invisible monocoque physics chassis:
-	  - Flat stepless low-floor ChassisRoot pan with overpass-safe ground clearance
-	  - Weighted ballast blocks (low-floor pan, rear-left engine tower, roof AC pod)
-	  - 4-wheel custom PrismaticConstraint + SpringConstraint + HingeConstraint suspension rig
-	  - Independent front steering servos for true Ackermann geometry (53 deg inner / 42 deg outer)
-	  - Upright 0 deg static-camber invisible physics tire cylinders in dedicated BusWheels CollisionGroup
-	  - Clean named mount folders/parts (ExteriorMount, InteriorMount, CockpitMount, DoorsMount,
-	    WheelVisualFL, WheelVisualFR, WheelVisualRL, WheelVisualRR) for massless welded visuals
+	Builds the Single-Body Raycast Air-Ride 1:1 Otokar Kent C physics chassis:
+	  - ONE solid rigid ChassisRoot assembly with clean low-friction UnderbodyCollider
+	    positioned well above the axle plane with beveled front/rear overhang clearance
+	    (zero scraping entering or cresting the 6.5% overpass)
+	  - Weighted Kent C ballast distribution (~40% front / ~60% rear, low CoM below floor)
+	  - 4 exact wheel hub Attachments (WheelHubFL, WheelHubFR, WheelHubRL, WheelHubRR)
+	    at Kent C coordinates (20.14-stud wheelbase, 7.50-stud track width), each with a
+	    World-space VectorForce (ApplyAtCenterOfMass = false)
+	  - Clean named mount folders/parts (ExteriorMount, InteriorMount, CockpitMount,
+	    DoorsMount, WheelVisualFL/FR/RL/RR via Motor6D) for massless welded visuals
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,13 +28,10 @@ export type WheelCornerRig = {
 	Corner: CornerId,
 	IsFront: boolean,
 	IsRight: boolean,
-	Knuckle: Part,
-	SteerHub: Part?,
-	SteerServo: HingeConstraint?,
-	PhysicsWheel: Part,
-	WheelMotor: HingeConstraint,
-	Spring: SpringConstraint,
-	Prismatic: PrismaticConstraint,
+	LocalX: number,
+	LocalZ: number,
+	HubAttachment: Attachment,
+	ForceActuator: VectorForce,
 	VisualMount: Part,
 	VisualMotor: Motor6D,
 }
@@ -62,22 +61,10 @@ local function makeFolder(name: string, parent: Instance): Folder
 	return f
 end
 
-local function makeAttachment(
-	name: string,
-	parent: BasePart,
-	pos: Vector3,
-	axis: Vector3?,
-	secondaryAxis: Vector3?
-): Attachment
+local function makeAttachment(name: string, parent: BasePart, pos: Vector3): Attachment
 	local att = Instance.new("Attachment")
 	att.Name = name
 	att.Position = pos
-	if axis then
-		att.Axis = axis
-	end
-	if secondaryAxis then
-		att.SecondaryAxis = secondaryAxis
-	end
 	att.Parent = parent
 	return att
 end
@@ -98,6 +85,8 @@ local function makePhysicsBox(
 	parent: Instance,
 	density: number,
 	canCollide: boolean,
+	massless: boolean,
+	friction: number,
 	collisionGroup: string
 ): Part
 	local part = Instance.new("Part")
@@ -106,14 +95,40 @@ local function makePhysicsBox(
 	part.CFrame = cframe
 	part.Transparency = 1
 	part.Anchored = false
+	part.Massless = massless
 	part.CanCollide = canCollide
 	part.CastShadow = false
 	part.CollisionGroup = collisionGroup
-	part.CustomPhysicalProperties = PhysicalProperties.new(density, 0.25, 0.0, 1.0, 1.0)
+	part.CustomPhysicalProperties = PhysicalProperties.new(density, friction, 0.0, 1.0, 1.0)
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
 	return part
+end
+
+local function makeBevelWedge(
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	parent: Instance,
+	friction: number,
+	collisionGroup: string
+): WedgePart
+	local wedge = Instance.new("WedgePart")
+	wedge.Name = name
+	wedge.Size = size
+	wedge.CFrame = cframe
+	wedge.Transparency = 1
+	wedge.Anchored = false
+	wedge.Massless = true
+	wedge.CanCollide = true
+	wedge.CastShadow = false
+	wedge.CollisionGroup = collisionGroup
+	wedge.CustomPhysicalProperties = PhysicalProperties.new(0.1, friction, 0.0, 1.0, 1.0)
+	wedge.TopSurface = Enum.SurfaceType.Smooth
+	wedge.BottomSurface = Enum.SurfaceType.Smooth
+	wedge.Parent = parent
+	return wedge
 end
 
 local function buildWheelCorner(
@@ -125,169 +140,36 @@ local function buildWheelCorner(
 	groundCF: CFrame,
 	chassisRoot: Part,
 	sillY: number,
-	chassisFolder: Folder,
 	model: Model
 ): WheelCornerRig
 	local dims = BusConfig.Dimensions
-	local chassisCfg = BusConfig.Chassis
 	local suspCfg = BusConfig.Suspension
 	local wheelGroup = GameConfig.CollisionGroups.BusWheels
 
 	local wheelR = dims.WheelRadiusStuds
-	local wheelDia = dims.TireDiameterStuds
-	local wheelW = dims.TireWidthStuds
-	local topMountLocalY = suspCfg.TopMountOffsetYStuds - sillY
+	local wheelCenterLocalY = wheelR - sillY
 
-	-- Upper suspension attachment on ChassisRoot (Axis = -Y so positive extension moves wheel downward)
-	local topAtt = makeAttachment(
-		`SuspTop_{corner}`,
+	-- Exact wheel hub Attachment on ChassisRoot for raycast & World-space VectorForce
+	local hubAtt = makeAttachment(
+		`WheelHub{corner}`,
 		chassisRoot,
-		Vector3.new(localX, topMountLocalY, localZ),
-		Vector3.new(0, -1, 0),
-		Vector3.new(1, 0, 0)
+		Vector3.new(localX, suspCfg.HubForceOffsetYStuds, localZ)
 	)
 
-	-- Unsprung suspension carrier knuckle
-	local wheelCenterCF = groundCF * CFrame.new(localX, wheelR, localZ)
-	local knuckle = makePhysicsBox(
-		`Knuckle_{corner}`,
-		Vector3.new(0.6, 0.6, 0.6),
-		wheelCenterCF,
-		chassisFolder,
-		0.55,
-		false,
-		wheelGroup
-	)
-	local knuckleSuspAtt = makeAttachment(
-		`SuspBottom_{corner}`,
-		knuckle,
-		Vector3.zero,
-		Vector3.new(0, -1, 0),
-		Vector3.new(1, 0, 0)
-	)
+	local vectorForce = Instance.new("VectorForce")
+	vectorForce.Name = `WheelForce_{corner}`
+	vectorForce.Attachment0 = hubAtt
+	vectorForce.RelativeTo = Enum.ActuatorRelativeTo.World
+	vectorForce.ApplyAtCenterOfMass = false
+	vectorForce.Force = Vector3.zero
+	vectorForce.Enabled = true
+	vectorForce.Parent = hubAtt
 
-	-- Vertical suspension guide (PrismaticConstraint)
-	local prismatic = Instance.new("PrismaticConstraint")
-	prismatic.Name = `SuspGuide_{corner}`
-	prismatic.Attachment0 = topAtt
-	prismatic.Attachment1 = knuckleSuspAtt
-	prismatic.LimitsEnabled = true
-	prismatic.LowerLimit = suspCfg.MinLengthStuds
-	prismatic.UpperLimit = suspCfg.MaxLengthStuds
-	prismatic.Parent = chassisFolder
-
-	-- Air-ride suspension spring (SpringConstraint)
-	local spring = Instance.new("SpringConstraint")
-	spring.Name = `Spring_{corner}`
-	spring.Attachment0 = topAtt
-	spring.Attachment1 = knuckleSuspAtt
-	spring.FreeLength = suspCfg.FreeLengthStuds
-	spring.Stiffness = if isFront then suspCfg.StiffnessFront else suspCfg.StiffnessRear
-	spring.Damping = if isFront then suspCfg.DampingFront else suspCfg.DampingRear
-	spring.MaxForce = suspCfg.MaxForce
-	spring.LimitsEnabled = true
-	spring.MinLength = suspCfg.MinLengthStuds
-	spring.MaxLength = suspCfg.MaxLengthStuds
-	spring.Visible = false
-	spring.Parent = chassisFolder
-
-	-- Front steering servo hub (independent per front wheel for Ackermann geometry)
-	local wheelHost: Part = knuckle
-	local steerHub: Part? = nil
-	local steerServo: HingeConstraint? = nil
-
-	if isFront then
-		local hub = makePhysicsBox(
-			`SteerHub_{corner}`,
-			Vector3.new(0.5, 0.5, 0.5),
-			wheelCenterCF,
-			chassisFolder,
-			0.45,
-			false,
-			wheelGroup
-		)
-		local steerAtt0 = makeAttachment(
-			`SteerAxis0_{corner}`,
-			knuckle,
-			Vector3.zero,
-			Vector3.new(0, 1, 0),
-			Vector3.new(1, 0, 0)
-		)
-		local steerAtt1 = makeAttachment(
-			`SteerAxis1_{corner}`,
-			hub,
-			Vector3.zero,
-			Vector3.new(0, 1, 0),
-			Vector3.new(1, 0, 0)
-		)
-
-		local servo = Instance.new("HingeConstraint")
-		servo.Name = `SteerServo_{corner}`
-		servo.Attachment0 = steerAtt0
-		servo.Attachment1 = steerAtt1
-		servo.ActuatorType = Enum.ActuatorType.Servo
-		servo.AngularSpeed = chassisCfg.SteerServoAngularSpeed
-		servo.ServoMaxTorque = chassisCfg.SteerServoMaxTorque
-		servo.TargetAngle = 0
-		servo.LimitsEnabled = true
-		servo.LowerAngle = -60
-		servo.UpperAngle = 60
-		servo.Parent = chassisFolder
-
-		wheelHost = hub
-		steerHub = hub
-		steerServo = servo
-	end
-
-	-- Invisible upright 0 deg static-camber physics tire cylinder (275/70 R22.5)
-	local physWheel = Instance.new("Part")
-	physWheel.Name = `WheelPhys_{corner}`
-	physWheel.Shape = Enum.PartType.Cylinder
-	physWheel.Size = Vector3.new(wheelW, wheelDia, wheelDia)
-	physWheel.CFrame = wheelCenterCF
-	physWheel.Transparency = 1
-	physWheel.Anchored = false
-	physWheel.CanCollide = true
-	physWheel.CastShadow = false
-	physWheel.CollisionGroup = wheelGroup
-	physWheel.CustomPhysicalProperties = PhysicalProperties.new(
-		chassisCfg.TireDensity,
-		chassisCfg.TireFriction,
-		0.0,
-		chassisCfg.TireFrictionWeight,
-		1.0
-	)
-	physWheel.Parent = chassisFolder
-
-	local axleAtt0 = makeAttachment(
-		`AxleHost_{corner}`,
-		wheelHost,
-		Vector3.zero,
-		Vector3.new(1, 0, 0),
-		Vector3.new(0, 1, 0)
-	)
-	local axleAtt1 = makeAttachment(
-		`AxleWheel_{corner}`,
-		physWheel,
-		Vector3.zero,
-		Vector3.new(1, 0, 0),
-		Vector3.new(0, 1, 0)
-	)
-
-	local wheelMotor = Instance.new("HingeConstraint")
-	wheelMotor.Name = `WheelMotor_{corner}`
-	wheelMotor.Attachment0 = axleAtt0
-	wheelMotor.Attachment1 = axleAtt1
-	wheelMotor.ActuatorType = Enum.ActuatorType.Motor
-	wheelMotor.MotorMaxTorque = 0
-	wheelMotor.AngularVelocity = 0
-	wheelMotor.Parent = chassisFolder
-
-	-- Massless visual wheel mount animated at 60 FPS (spin + dynamic caster/kingpin lean on front wheels)
+	-- Massless visual wheel mount attached directly to ChassisRoot via Motor6D
 	local visualMount = Instance.new("Part")
 	visualMount.Name = `WheelVisual{corner}`
 	visualMount.Size = Vector3.new(0.4, 0.4, 0.4)
-	visualMount.CFrame = wheelCenterCF
+	visualMount.CFrame = groundCF * CFrame.new(localX, wheelR, localZ)
 	visualMount.Transparency = 1
 	visualMount.Anchored = false
 	visualMount.CanCollide = false
@@ -298,9 +180,9 @@ local function buildWheelCorner(
 
 	local visualMotor = Instance.new("Motor6D")
 	visualMotor.Name = `WheelVisualMotor_{corner}`
-	visualMotor.Part0 = wheelHost
+	visualMotor.Part0 = chassisRoot
 	visualMotor.Part1 = visualMount
-	visualMotor.C0 = CFrame.identity
+	visualMotor.C0 = CFrame.new(localX, wheelCenterLocalY, localZ)
 	visualMotor.C1 = CFrame.identity
 	visualMotor.Parent = visualMount
 
@@ -308,13 +190,10 @@ local function buildWheelCorner(
 		Corner = corner,
 		IsFront = isFront,
 		IsRight = isRight,
-		Knuckle = knuckle,
-		SteerHub = steerHub,
-		SteerServo = steerServo,
-		PhysicsWheel = physWheel,
-		WheelMotor = wheelMotor,
-		Spring = spring,
-		Prismatic = prismatic,
+		LocalX = localX,
+		LocalZ = localZ,
+		HubAttachment = hubAtt,
+		ForceActuator = vectorForce,
 		VisualMount = visualMount,
 		VisualMotor = visualMotor,
 	}
@@ -361,17 +240,21 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	local cockpitMount = makeFolder("CockpitMount", model)
 	local doorsMount = makeFolder("DoorsMount", model)
 
-	-- Invisible flat stepless low-floor monocoque physics base (bottom at ~0.25m for 6.5% overpass clearance)
-	local panSize = Vector3.new(W - m2s(0.42), m2s(0.14), L - m2s(0.68))
+	-- ONE solid rigid core (ChassisRoot); world collision is delegated to elevated UnderbodyCollider
+	local rootSize = Vector3.new(W - m2s(0.45), m2s(0.13), L - m2s(1.80))
 	local chassisRoot = makePhysicsBox(
 		"ChassisRoot",
-		panSize,
+		rootSize,
 		groundCF * CFrame.new(0, sillY, 0),
 		model,
 		chassisCfg.TargetChassisDensity,
-		true,
+		false,
+		false,
+		chassisCfg.UnderbodyFriction,
 		chassisGroup
 	)
+	-- Start anchored dead-level until a driver sits in the DriverSeat
+	chassisRoot.Anchored = true
 	model.PrimaryPart = chassisRoot
 
 	-- Named mount anchor attachments on ChassisRoot for future Blender swap-ins
@@ -380,54 +263,100 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	makeAttachment("CockpitMount", chassisRoot, Vector3.zero)
 	makeAttachment("DoorsMount", chassisRoot, Vector3.zero)
 
-	-- Weighted ballast blocks matching real Otokar Kent C mass distribution:
-	-- 1. Low-floor axle/battery pan ballast (low CG)
+	-- Clean low-friction UnderbodyCollider positioned well above the axle contact plane (~2.0 studs)
+	-- with beveled front/rear overhang clearance so it never scrapes entering or cresting the 6.5% overpass
+	local colliderWidth = W - m2s(0.40)
+	local colliderHeight = m2s(0.60)
+	local colliderY = m2s(0.95) -- Bottom at ~0.65m (~2.32 studs), safely above axle center (1.71 studs)
+	local mainColliderLen = dims.WheelbaseStuds + m2s(1.60)
+	local underbody = makePhysicsBox(
+		"UnderbodyCollider",
+		Vector3.new(colliderWidth, colliderHeight, mainColliderLen),
+		groundCF * CFrame.new(0, colliderY, -m2s(0.45)),
+		chassisFolder,
+		0.1,
+		true,
+		true,
+		chassisCfg.UnderbodyFriction,
+		chassisGroup
+	)
+	weldParts(chassisRoot, underbody)
+
+	-- Beveled front & rear overhang skids (angled upward so steep approach/departure ramps never snag)
+	local bevelLen = m2s(2.40)
+	local bevelHeight = m2s(0.48)
+	local frontBevel = makeBevelWedge(
+		"UnderbodyFrontBevel",
+		Vector3.new(colliderWidth, bevelHeight, bevelLen),
+		groundCF * CFrame.new(0, colliderY + m2s(0.20), -halfL + m2s(1.60)) * CFrame.Angles(0, 0, math.pi),
+		chassisFolder,
+		chassisCfg.UnderbodyFriction,
+		chassisGroup
+	)
+	weldParts(chassisRoot, frontBevel)
+
+	local rearBevel = makeBevelWedge(
+		"UnderbodyRearBevel",
+		Vector3.new(colliderWidth, bevelHeight, bevelLen),
+		groundCF * CFrame.new(0, colliderY + m2s(0.20), halfL - m2s(1.75)) * CFrame.Angles(0, math.pi, math.pi),
+		chassisFolder,
+		chassisCfg.UnderbodyFriction,
+		chassisGroup
+	)
+	weldParts(chassisRoot, rearBevel)
+
+	-- Upper body collision envelope (high above road, prevents clipping through walls/bridges)
+	local upperHull = makePhysicsBox(
+		"UpperBodyCollider",
+		Vector3.new(W - m2s(0.18), H - m2s(1.45), L - m2s(0.40)),
+		groundCF * CFrame.new(0, m2s(1.30) + (H - m2s(1.45)) * 0.5, 0),
+		chassisFolder,
+		0.1,
+		true,
+		true,
+		chassisCfg.UnderbodyFriction,
+		chassisGroup
+	)
+	weldParts(chassisRoot, upperHull)
+
+	-- Weighted Kent C ballast blocks (~40% front / ~60% rear weight bias, low CoM below floor height, X = 0 for dead-level roll)
 	local floorBallast = makePhysicsBox(
 		"Ballast_FloorPan",
-		Vector3.new(m2s(1.90), m2s(0.16), m2s(5.40)),
-		groundCF * CFrame.new(0, m2s(0.30), m2s(0.20)),
+		Vector3.new(m2s(1.90), m2s(0.15), m2s(5.32)),
+		groundCF * CFrame.new(0, m2s(0.24), -m2s(0.22)),
 		chassisFolder,
 		chassisCfg.FloorBallastDensity,
 		false,
+		false,
+		0.2,
 		chassisGroup
 	)
 	weldParts(chassisRoot, floorBallast)
 
-	-- 2. Rear-left vertical engine tower ballast (authentic rear-drive hill traction)
 	local engineBallast = makePhysicsBox(
-		"Ballast_RearLeftEngine",
-		Vector3.new(m2s(0.85), m2s(1.15), m2s(1.80)),
-		groundCF * CFrame.new(-m2s(0.62), m2s(0.85), halfL - m2s(1.35)),
+		"Ballast_RearEngine",
+		Vector3.new(m2s(1.35), m2s(0.20), m2s(1.75)),
+		groundCF * CFrame.new(0, m2s(0.30), halfL - m2s(3.35)),
 		chassisFolder,
 		chassisCfg.EngineBallastDensity,
 		false,
+		false,
+		0.2,
 		chassisGroup
 	)
 	weldParts(chassisRoot, engineBallast)
 
-	-- 3. Roof-center AC pod ballast (authentic gentle corner body roll)
-	local roofBallast = makePhysicsBox(
-		"Ballast_RoofACPod",
-		Vector3.new(m2s(1.60), m2s(0.24), m2s(2.80)),
-		groundCF * CFrame.new(0, H + m2s(0.12), m2s(0.40)),
-		chassisFolder,
-		chassisCfg.RoofAcBallastDensity,
-		false,
-		chassisGroup
-	)
-	weldParts(chassisRoot, roofBallast)
-
 	-- 4-wheel exact Kent C axle geometry:
-	-- Front overhang = 2.74m, Wheelbase = 5.64m, Rear overhang = 3.62m, Track = 2.10m
+	-- Front overhang = 2.74m, Wheelbase = 5.64m (20.14 studs), Rear overhang = 3.62m, Track = 2.10m (7.50 studs)
 	local halfTrack = dims.TrackWidthStuds / 2
 	local frontZ = -halfL + dims.FrontOverhangStuds
 	local rearZ = frontZ + dims.WheelbaseStuds
 
 	local wheels: { [CornerId]: WheelCornerRig } = {
-		FL = buildWheelCorner("FL", true, false, -halfTrack, frontZ, groundCF, chassisRoot, sillY, chassisFolder, model),
-		FR = buildWheelCorner("FR", true, true, halfTrack, frontZ, groundCF, chassisRoot, sillY, chassisFolder, model),
-		RL = buildWheelCorner("RL", false, false, -halfTrack, rearZ, groundCF, chassisRoot, sillY, chassisFolder, model),
-		RR = buildWheelCorner("RR", false, true, halfTrack, rearZ, groundCF, chassisRoot, sillY, chassisFolder, model),
+		FL = buildWheelCorner("FL", true, false, -halfTrack, frontZ, groundCF, chassisRoot, sillY, model),
+		FR = buildWheelCorner("FR", true, true, halfTrack, frontZ, groundCF, chassisRoot, sillY, model),
+		RL = buildWheelCorner("RL", false, false, -halfTrack, rearZ, groundCF, chassisRoot, sillY, model),
+		RR = buildWheelCorner("RR", false, true, halfTrack, rearZ, groundCF, chassisRoot, sillY, model),
 	}
 
 	return {

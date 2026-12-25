@@ -1,19 +1,24 @@
 --!strict
 --[[
 	ChassisDriveController.luau
-	Client-side 60 FPS driving physics & visual rig controller for the Otokar Kent C:
-	  - True Ackermann steering (53 deg inner / 42 deg outer) with speed-sensitive smoothing
-	  - Rear-engine diesel drivetrain & 1 2 3 D N R gearbox (S = service brake only, never auto-reverses)
-	  - Door-open throttle interlock, parking brake hill hold, and curbside kneeling spring sync
-	  - Basic pneumatic air-brake pressure simulation (~8.5 bar tank, compressor rebuild, low warning)
-	  - 60 FPS visual wheel spin + proportional dynamic caster/kingpin lean (5.5 deg) & compression camber
-	  - 60 FPS 3D steering wheel rotation synced to steering angle
-	  - Cleanly pauses driving inputs while FreeCam is active without snapping the bus
+	Client-side 60 FPS Single-Body Raycast Air-Ride Suspension, Custom Tire Grip,
+	Ackermann Steering, Rear-Wheel Diesel Drivetrain & Ground-Locked Visual Wheel Controller:
+	  - Exact static corner weight calibration from AssemblyMass + AssemblyCenterOfMass
+	    (zero rear sag, zero bouncy oscillation, ~0.65 critical damping ratio)
+	  - PreSimulation (dt <= 1/30) 4-wheel raycast air-ride suspension with per-axle
+	    anti-roll bar stabilization and smooth ~1.15-stud curbside kneeling (FR, RR)
+	  - Custom lateral tire grip (mu_lat ~ 1.25), speed-sensitive Ackermann steering
+	    (53 deg inner / 42 deg outer), weighty rear-wheel diesel drivetrain with 1 2 3 D N R
+	    gearbox, 4-wheel service braking on S, and zero-creep static hold on 6.5% grades
+	  - Ground-locked visual wheels with exact forward-distance spin and 5.5 deg dynamic
+	    caster/kingpin lean around each front wheel's local forward axis
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BusConfig = require(Shared:WaitForChild("BusConfig"))
@@ -23,7 +28,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 
 type BusStateSnapshot = Remotes.BusStateSnapshot
-type GearId = BusConfig.GearId
+type CornerId = "FL" | "FR" | "RL" | "RR"
 
 export type TelemetryData = {
 	SpeedKmh: number,
@@ -37,27 +42,43 @@ export type TelemetryData = {
 	Braking: boolean,
 }
 
-type WheelBindings = {
-	MotorFL: HingeConstraint?,
-	MotorFR: HingeConstraint?,
-	MotorRL: HingeConstraint?,
-	MotorRR: HingeConstraint?,
-	SteerFL: HingeConstraint?,
-	SteerFR: HingeConstraint?,
-	SpringFL: SpringConstraint?,
-	SpringFR: SpringConstraint?,
-	SpringRL: SpringConstraint?,
-	SpringRR: SpringConstraint?,
-	PhysFL: BasePart?,
-	PhysFR: BasePart?,
-	PhysRL: BasePart?,
-	PhysRR: BasePart?,
-	VisMotorFL: Motor6D?,
-	VisMotorFR: Motor6D?,
-	VisMotorRL: Motor6D?,
-	VisMotorRR: Motor6D?,
-	SteerWheelMotor: Motor6D?,
+type CornerRig = {
+	Corner: CornerId,
+	IsFront: boolean,
+	IsRight: boolean,
+	HubAttachment: Attachment,
+	ForceActuator: VectorForce,
+	VisualMotor: Motor6D?,
 }
+
+type CornerRuntime = {
+	Grounded: boolean,
+	SpringLen: number,
+	Compression: number,
+	NormalForce: number,
+	GroundNormal: Vector3,
+	HubWorldPos: Vector3,
+	VertOffset: number,
+	SpinAngle: number,
+	SteerRad: number,
+}
+
+type SuspensionCalibration = {
+	Mass: number,
+	Gravity: number,
+	StaticFrontForce: number,
+	StaticRearForce: number,
+	CornerMassFront: number,
+	CornerMassRear: number,
+	StiffnessFront: number,
+	StiffnessRear: number,
+	DampingFront: number,
+	DampingRear: number,
+	ArbFront: number,
+	ArbRear: number,
+}
+
+local CORNERS: { CornerId } = { "FL", "FR", "RL", "RR" }
 
 local ChassisDriveController = {}
 
@@ -65,7 +86,11 @@ local isSeated = false
 local activeBus: Model? = nil
 local activeBusId: string? = nil
 local activeRoot: BasePart? = nil
-local bindings: WheelBindings = {}
+local cornerRigs: { [CornerId]: CornerRig } = {}
+local steerWheelMotor: Motor6D? = nil
+local calibration: SuspensionCalibration? = nil
+local raycastParams: RaycastParams? = nil
+local filterRefreshAccum = 0
 
 local latestState: BusStateSnapshot? = nil
 
@@ -78,53 +103,83 @@ local wasBraking = false
 local currentBraking = false
 local currentThrottle = 0
 local currentSpeedKmh = 0
-
--- Visual wheel spin accumulators (radians)
-local spinAngles = { FL = 0, FR = 0, RL = 0, RR = 0 }
 local syncAccum = 0
 local started = false
 
-local function resolveBindings(bus: Model?): WheelBindings
+local runtime: { [CornerId]: CornerRuntime } = {
+	FL = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+	FR = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+	RL = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+	RR = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+}
+
+local function rebuildRaycastParams(bus: Model?)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	local ignoreList: { Instance } = {}
+	if bus then
+		table.insert(ignoreList, bus)
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			table.insert(ignoreList, player.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignoreList
+	raycastParams = params
+end
+
+local function zeroAllWheelForces()
+	for _, corner in ipairs(CORNERS) do
+		local rig = cornerRigs[corner]
+		if rig then
+			rig.ForceActuator.Force = Vector3.zero
+		end
+	end
+end
+
+local function resolveBindings(bus: Model?)
+	table.clear(cornerRigs)
+	steerWheelMotor = nil
+	calibration = nil
+
 	if not bus then
-		return {}
+		return
 	end
-	local phys = bus:FindFirstChild("ChassisPhysics")
+
+	local root = bus.PrimaryPart or bus:FindFirstChild("ChassisRoot")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+
+	for _, corner in ipairs(CORNERS) do
+		local att = root:FindFirstChild(`WheelHub{corner}`)
+		if att and att:IsA("Attachment") then
+			local vf = att:FindFirstChild(`WheelForce_{corner}`)
+			if vf and vf:IsA("VectorForce") then
+				local visMotor: Motor6D? = nil
+				local visMount = bus:FindFirstChild(`WheelVisual{corner}`)
+				if visMount then
+					local m = visMount:FindFirstChild(`WheelVisualMotor_{corner}`)
+					if m and m:IsA("Motor6D") then
+						visMotor = m
+					end
+				end
+
+				cornerRigs[corner] = {
+					Corner = corner,
+					IsFront = (corner == "FL" or corner == "FR"),
+					IsRight = (corner == "FR" or corner == "RR"),
+					HubAttachment = att,
+					ForceActuator = vf,
+					VisualMotor = visMotor,
+				}
+			end
+		end
+	end
+
 	local cockpit = bus:FindFirstChild("CockpitMount")
-
-	local function getConstraint(name: string): HingeConstraint?
-		if not phys then
-			return nil
-		end
-		local inst = phys:FindFirstChild(name)
-		return if inst and inst:IsA("HingeConstraint") then inst else nil
-	end
-
-	local function getSpring(name: string): SpringConstraint?
-		if not phys then
-			return nil
-		end
-		local inst = phys:FindFirstChild(name)
-		return if inst and inst:IsA("SpringConstraint") then inst else nil
-	end
-
-	local function getPart(name: string): BasePart?
-		if not phys then
-			return nil
-		end
-		local inst = phys:FindFirstChild(name)
-		return if inst and inst:IsA("BasePart") then inst else nil
-	end
-
-	local function getVisualMotor(mountName: string, motorName: string): Motor6D?
-		local mount = bus:FindFirstChild(mountName)
-		if not mount then
-			return nil
-		end
-		local m = mount:FindFirstChild(motorName)
-		return if m and m:IsA("Motor6D") then m else nil
-	end
-
-	local steerWheelMotor: Motor6D? = nil
 	if cockpit then
 		local sw = cockpit:FindFirstChild("SteeringWheel")
 		if sw then
@@ -134,35 +189,73 @@ local function resolveBindings(bus: Model?): WheelBindings
 			end
 		end
 	end
-
-	return {
-		MotorFL = getConstraint("WheelMotor_FL"),
-		MotorFR = getConstraint("WheelMotor_FR"),
-		MotorRL = getConstraint("WheelMotor_RL"),
-		MotorRR = getConstraint("WheelMotor_RR"),
-		SteerFL = getConstraint("SteerServo_FL"),
-		SteerFR = getConstraint("SteerServo_FR"),
-		SpringFL = getSpring("Spring_FL"),
-		SpringFR = getSpring("Spring_FR"),
-		SpringRL = getSpring("Spring_RL"),
-		SpringRR = getSpring("Spring_RR"),
-		PhysFL = getPart("WheelPhys_FL"),
-		PhysFR = getPart("WheelPhys_FR"),
-		PhysRL = getPart("WheelPhys_RL"),
-		PhysRR = getPart("WheelPhys_RR"),
-		VisMotorFL = getVisualMotor("WheelVisualFL", "WheelVisualMotor_FL"),
-		VisMotorFR = getVisualMotor("WheelVisualFR", "WheelVisualMotor_FR"),
-		VisMotorRL = getVisualMotor("WheelVisualRL", "WheelVisualMotor_RL"),
-		VisMotorRR = getVisualMotor("WheelVisualRR", "WheelVisualMotor_RR"),
-		SteerWheelMotor = steerWheelMotor,
-	}
 end
 
-local function computeAckermannAnglesDeg(steerNorm: number, speedKmh: number): (number, number)
+local function ensureCalibration(root: BasePart): SuspensionCalibration?
+	if root.Anchored then
+		return nil
+	end
+	local mass = root.AssemblyMass
+	if mass <= 0 or mass >= 1e9 or mass ~= mass then
+		return nil
+	end
+
+	local existing = calibration
+	if existing and math.abs(existing.Mass - mass) < 0.05 and math.abs(existing.Gravity - Workspace.Gravity) < 0.05 then
+		return existing
+	end
+
+	local rigFL = cornerRigs.FL
+	local rigRL = cornerRigs.RL
+	if not rigFL or not rigRL then
+		return nil
+	end
+
+	local suspCfg = BusConfig.Suspension
+	local g = Workspace.Gravity
+	local weight = mass * g
+	local comLocal = root.CFrame:PointToObjectSpace(root.AssemblyCenterOfMass)
+
+	local frontZ = rigFL.HubAttachment.Position.Z
+	local rearZ = rigRL.HubAttachment.Position.Z
+	local wheelbase = math.max(math.abs(rearZ - frontZ), 1.0)
+	local dFront = math.clamp(math.abs(comLocal.Z - frontZ), 0.1, wheelbase - 0.1)
+	local dRear = math.clamp(math.abs(rearZ - comLocal.Z), 0.1, wheelbase - 0.1)
+
+	-- Exact static load per wheel for 100% dead-level equilibrium (zero rear sag)
+	local fFront = (weight * (dRear / wheelbase)) * 0.5
+	local fRear = (weight * (dFront / wheelbase)) * 0.5
+	local mFront = fFront / g
+	local mRear = fRear / g
+
+	local targetComp = math.max(suspCfg.TargetStaticCompressionStuds, 0.1)
+	local kFront = fFront / targetComp
+	local kRear = fRear / targetComp
+	local cFront = suspCfg.DampingRatio * 2 * math.sqrt(kFront * mFront)
+	local cRear = suspCfg.DampingRatio * 2 * math.sqrt(kRear * mRear)
+
+	local cal: SuspensionCalibration = {
+		Mass = mass,
+		Gravity = g,
+		StaticFrontForce = fFront,
+		StaticRearForce = fRear,
+		CornerMassFront = mFront,
+		CornerMassRear = mRear,
+		StiffnessFront = kFront,
+		StiffnessRear = kRear,
+		DampingFront = cFront,
+		DampingRear = cRear,
+		ArbFront = kFront * suspCfg.AntiRollRatioFront,
+		ArbRear = kRear * suspCfg.AntiRollRatioRear,
+	}
+	calibration = cal
+	return cal
+end
+
+local function computeAckermannAnglesRad(steerNorm: number, speedKmh: number): (number, number)
 	local chassisCfg = BusConfig.Chassis
 	local dims = BusConfig.Dimensions
 
-	-- Speed-sensitive steering limit so highway driving stays stable
 	local speedFrac = math.clamp(
 		(speedKmh - chassisCfg.SteerSpeedSensitivityStartKmh)
 			/ math.max(chassisCfg.SteerSpeedSensitivityMaxKmh - chassisCfg.SteerSpeedSensitivityStartKmh, 1),
@@ -175,21 +268,17 @@ local function computeAckermannAnglesDeg(steerNorm: number, speedKmh: number): (
 		return 0, 0
 	end
 
-	local innerDeg = mag * chassisCfg.MaxInnerSteerAngleDeg
-	local innerRad = math.rad(innerDeg)
-	local tanInner = math.tan(innerRad)
+	local innerRad = math.rad(mag * chassisCfg.MaxInnerSteerAngleDeg)
+	local outerRad = math.min(
+		math.atan(dims.WheelbaseMeters / (dims.WheelbaseMeters / math.tan(innerRad) + dims.TrackWidthMeters)),
+		math.rad(chassisCfg.MaxOuterSteerAngleDeg)
+	)
 
-	-- Exact Ackermann outer angle: atan(L / (L / tan(inner) + Track))
-	local outerRad = math.atan(dims.WheelbaseMeters / (dims.WheelbaseMeters / tanInner + dims.TrackWidthMeters))
-	local outerDeg = math.min(math.deg(outerRad), chassisCfg.MaxOuterSteerAngleDeg)
-
-	-- Hinge axis = +Y: positive TargetAngle turns LEFT (-X), negative TargetAngle turns RIGHT (+X)
+	-- +Y rotation: positive turns LEFT (-X), negative turns RIGHT (+X)
 	if steerNorm > 0 then
-		-- Turning RIGHT: FR is inner, FL is outer
-		return -outerDeg, -innerDeg
+		return -outerRad, -innerRad
 	else
-		-- Turning LEFT: FL is inner, FR is outer
-		return innerDeg, outerDeg
+		return innerRad, outerRad
 	end
 end
 
@@ -203,7 +292,7 @@ local function readDriverInputs(): (number, number, number)
 		throttle = 1
 	end
 
-	-- S / Down is strictly service braking (NEVER auto-reverses)
+	-- S / Down is strictly 4-wheel service braking (NEVER auto-reverses)
 	local brake = 0
 	if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
 		brake = 1
@@ -220,22 +309,35 @@ local function readDriverInputs(): (number, number, number)
 	return throttle, brake, steer
 end
 
-local function stepPhysics(dt: number)
+local function stepPreSimulation(rawDt: number)
 	local root = activeRoot
 	local bus = activeBus
 	if not isSeated or not root or not bus then
 		return
 	end
 
-	local dims = BusConfig.Dimensions
 	local chassisCfg = BusConfig.Chassis
 	local suspCfg = BusConfig.Suspension
 	local airCfg = BusConfig.AirBrakes
 	local transCfg = BusConfig.Transmission
+	local dims = BusConfig.Dimensions
+
+	local dt = math.min(math.max(rawDt, 1 / 240), chassisCfg.MaxPhysicsStepDt)
+
+	filterRefreshAccum += dt
+	if not raycastParams or filterRefreshAccum >= 1.0 then
+		filterRefreshAccum = 0
+		rebuildRaycastParams(bus)
+	end
+
+	local cal = ensureCalibration(root)
+	if not cal then
+		zeroAllWheelForces()
+		return
+	end
 
 	local throttleInput, brakeInput, steerInput = readDriverInputs()
 
-	-- Authoritative states (from latest replicated snapshot with model attribute fallback)
 	local gearId: string = if latestState then latestState.Gear else (bus:GetAttribute("Gear") :: string? or "N")
 	local parkingBrakeOn: boolean = if latestState
 		then latestState.ParkingBrakeOn
@@ -247,7 +349,9 @@ local function stepPhysics(dt: number)
 		then latestState.KneelActive
 		else (bus:GetAttribute("TargetKneel") == true)
 
-	local forwardSpeedSps = root.CFrame.LookVector:Dot(root.AssemblyLinearVelocity)
+	local rootCF = root.CFrame
+	local upVec = rootCF.UpVector
+	local forwardSpeedSps = rootCF.LookVector:Dot(root.AssemblyLinearVelocity)
 	currentSpeedKmh = GameConfig.StudsPerSecToKmh(math.abs(forwardSpeedSps))
 
 	-- Pneumatic air-brake tank simulation (~8.5 bar normal, drains on braking, compressor rebuilds)
@@ -268,23 +372,20 @@ local function stepPhysics(dt: number)
 		emergencyAirLock = false
 	end
 
-	-- Smooth steering & Ackermann servo actuation
+	-- Smooth steering & Ackermann angles
 	local steerRate = if math.abs(steerInput) > 0.01 then chassisCfg.SteerResponseRate else chassisCfg.SteerReturnRate
 	local steerAlpha = 1 - math.exp(-steerRate * dt)
 	currentSteerNorm = currentSteerNorm + (steerInput - currentSteerNorm) * steerAlpha
 	if math.abs(currentSteerNorm) < 0.002 and steerInput == 0 then
 		currentSteerNorm = 0
 	end
+	local steerFL, steerFR = computeAckermannAnglesRad(currentSteerNorm, currentSpeedKmh)
+	runtime.FL.SteerRad = steerFL
+	runtime.FR.SteerRad = steerFR
+	runtime.RL.SteerRad = 0
+	runtime.RR.SteerRad = 0
 
-	local leftAngleDeg, rightAngleDeg = computeAckermannAnglesDeg(currentSteerNorm, currentSpeedKmh)
-	if bindings.SteerFL then
-		bindings.SteerFL.TargetAngle = leftAngleDeg
-	end
-	if bindings.SteerFR then
-		bindings.SteerFR.TargetAngle = rightAngleDeg
-	end
-
-	-- Curbside kneeling smooth spring actuation (right-side FR & RR springs)
+	-- Smooth curbside kneeling interpolation (right-side FR & RR drop by ~1.15 studs)
 	local kneelRate = 1 / math.max(suspCfg.KneelTransitionSeconds, 0.2)
 	local targetKneelAlpha = if kneelActive then 1 else 0
 	if kneelAlpha < targetKneelAlpha then
@@ -292,93 +393,210 @@ local function stepPhysics(dt: number)
 	elseif kneelAlpha > targetKneelAlpha then
 		kneelAlpha = math.max(targetKneelAlpha, kneelAlpha - kneelRate * dt)
 	end
-	local rightFreeLen = suspCfg.FreeLengthStuds - suspCfg.KneelSpringDropStuds * kneelAlpha
-	if bindings.SpringFR then
-		bindings.SpringFR.FreeLength = rightFreeLen
-	end
-	if bindings.SpringRR then
-		bindings.SpringRR.FreeLength = rightFreeLen
-	end
-	if bindings.SpringFL then
-		bindings.SpringFL.FreeLength = suspCfg.FreeLengthStuds
-	end
-	if bindings.SpringRL then
-		bindings.SpringRL.FreeLength = suspCfg.FreeLengthStuds
+
+	-- Pass 1: 4-wheel downward raycasts & vertical air-ride spring + damping forces
+	local wheelR = dims.WheelRadiusStuds
+	local castUp = suspCfg.CastOriginUpOffsetStuds
+	local minLen = suspCfg.MinSpringLengthStuds
+	local restLen = suspCfg.RestSpringLengthStuds
+	local params = raycastParams :: RaycastParams
+
+	for _, corner in ipairs(CORNERS) do
+		local rig = cornerRigs[corner]
+		local rt = runtime[corner]
+		if not rig then
+			rt.Grounded = false
+			rt.NormalForce = 0
+			rt.Compression = 0
+			continue
+		end
+
+		local hubPos = rig.HubAttachment.WorldPosition
+		rt.HubWorldPos = hubPos
+
+		local kneelDrop = if rig.IsRight then suspCfg.KneelDropStuds * kneelAlpha else 0
+		local effectiveFreeLen = suspCfg.FreeSpringLengthStuds - kneelDrop
+		local maxRayDist = effectiveFreeLen + wheelR
+		local castOrigin = hubPos + upVec * castUp
+
+		local result = Workspace:Raycast(castOrigin, -upVec * maxRayDist, params)
+		if result then
+			rt.Grounded = true
+			rt.GroundNormal = result.Normal
+
+			local springLen = result.Distance - wheelR
+			local clampedLen = math.clamp(springLen, minLen, effectiveFreeLen)
+			local compression = math.max(0, effectiveFreeLen - springLen)
+			rt.SpringLen = clampedLen
+			rt.Compression = compression
+			rt.VertOffset = restLen - clampedLen
+
+			local hubVel = root:GetVelocityAtPosition(hubPos)
+			local vUp = hubVel:Dot(upVec)
+
+			local k = if rig.IsFront then cal.StiffnessFront else cal.StiffnessRear
+			local c = if rig.IsFront then cal.DampingFront else cal.DampingRear
+			local staticF = if rig.IsFront then cal.StaticFrontForce else cal.StaticRearForce
+
+			local fSpring = k * compression
+			local fDamp = -c * vUp
+			local fBump = 0
+			if springLen < minLen then
+				fBump = k * suspCfg.BumpStopMultiplier * (minLen - springLen)
+			end
+
+			rt.NormalForce = math.clamp(fSpring + fDamp + fBump, 0, staticF * suspCfg.MaxWheelForceMultiplier)
+		else
+			rt.Grounded = false
+			rt.GroundNormal = upVec
+			rt.SpringLen = effectiveFreeLen
+			rt.Compression = 0
+			rt.NormalForce = 0
+			rt.VertOffset = restLen - effectiveFreeLen
+		end
 	end
 
-	-- Drivetrain & Braking computation
+	-- Pass 2: Per-axle anti-roll bar stabilization (authentic 2-4 deg roll, never tips, doesn't fight kneeling)
+	if runtime.FL.Grounded and runtime.FR.Grounded then
+		local arbF = cal.ArbFront * (runtime.FR.Compression - runtime.FL.Compression)
+		runtime.FR.NormalForce = math.max(0, runtime.FR.NormalForce + arbF)
+		runtime.FL.NormalForce = math.max(0, runtime.FL.NormalForce - arbF)
+	end
+	if runtime.RL.Grounded and runtime.RR.Grounded then
+		local arbR = cal.ArbRear * (runtime.RR.Compression - runtime.RL.Compression)
+		runtime.RR.NormalForce = math.max(0, runtime.RR.NormalForce + arbR)
+		runtime.RL.NormalForce = math.max(0, runtime.RL.NormalForce - arbR)
+	end
+
+	-- Pass 3: Custom lateral tire grip, diesel drivetrain, 4-wheel braking, and zero-creep static hold
 	local gearSpec = (transCfg.Gears :: { [string]: BusConfig.GearSpec })[gearId] or transCfg.Gears.N
 	local blockedByInterlock = (chassisCfg.DoorOpenThrottleInterlock and doorInterlock) or parkingBrakeOn or emergencyAirLock
 	local effectiveThrottle = if blockedByInterlock or isServiceBraking then 0 else throttleInput
 	currentThrottle = effectiveThrottle
 	currentBraking = isServiceBraking
 
-	local wheelR = dims.WheelRadiusStuds
-	local frontTorque = 0
-	local frontOmega = 0
-	local rearTorque = 0
-	local rearOmega = 0
+	local staticHoldActive = parkingBrakeOn
+		or emergencyAirLock
+		or (chassisCfg.DoorOpenThrottleInterlock and doorInterlock)
+		or (isServiceBraking and currentSpeedKmh < chassisCfg.StaticHoldSpeedThresholdKmh)
 
-	if parkingBrakeOn or emergencyAirLock then
-		frontTorque = airCfg.ParkingBrakeTorque * 0.45
-		rearTorque = airCfg.ParkingBrakeTorque
-		frontOmega = 0
-		rearOmega = 0
-	elseif chassisCfg.DoorOpenThrottleInterlock and doorInterlock then
-		frontTorque = airCfg.DoorInterlockHoldTorque * 0.45
-		rearTorque = airCfg.DoorInterlockHoldTorque
-		frontOmega = 0
-		rearOmega = 0
-	elseif isServiceBraking then
-		local brakeFactor = math.clamp(airPressureBar / airCfg.NormalTargetBar, 0.45, 1.0)
-		local brakeTorque = airCfg.MaxServiceBrakeTorque * brakeInput * brakeFactor
-		frontTorque = brakeTorque * 0.52
-		rearTorque = brakeTorque * 0.65
-		frontOmega = 0
-		rearOmega = 0
-	elseif gearSpec.Direction == 0 then
-		-- Neutral (N): free-rolling
-		frontTorque = 0
-		rearTorque = 0
-	else
-		-- Active Drive (1, 2, 3, D) or Reverse (R)
-		local maxSps = gearSpec.MaxSpeedStudsPerSec
-		local dir = gearSpec.Direction -- +1 forward, -1 reverse
-		local signedSpeedAlongGear = forwardSpeedSps * dir
+	local m2s = GameConfig.MetersToStuds
+	local gReal = chassisCfg.RealWorldGravityMps2 * m2s
+	local excessG = math.max(0, cal.Gravity - gReal)
+	local latGain = math.min(chassisCfg.LateralGripStiffness, 0.82 / dt)
+	local holdGain = math.min(chassisCfg.StaticHoldDamping, 0.85 / dt)
+	local brakeFactor = math.clamp(airPressureBar / airCfg.NormalTargetBar, 0.45, 1.0)
 
-		if effectiveThrottle > 0.01 then
-			-- Low-end diesel torque boost for effortless 6.5% overpass climbs, tapering near top speed
-			local speedRatio = math.clamp(math.max(signedSpeedAlongGear, 0) / math.max(maxSps, 1), 0, 1)
-			local torqueCurve = chassisCfg.LowEndTorqueBoost - (chassisCfg.LowEndTorqueBoost - 0.72) * speedRatio
-			rearTorque = chassisCfg.BaseDriveTorque * gearSpec.TorqueMultiplier * torqueCurve * effectiveThrottle
-			-- Negative angular velocity around +X drives forward (-Z); positive drives reverse (+Z)
-			rearOmega = -(dir * maxSps) / wheelR
-		elseif signedSpeedAlongGear > maxSps and (gearId == "1" or gearId == "2" or gearId == "3") then
-			-- Downhill engine braking in low gears (1, 2, 3)
-			rearTorque = chassisCfg.EngineBrakeTorque * gearSpec.TorqueMultiplier
-			rearOmega = -(dir * maxSps) / wheelR
-		else
-			-- Smooth diesel coasting drag
-			rearTorque = chassisCfg.CoastDragTorque
-			rearOmega = 0
+	for _, corner in ipairs(CORNERS) do
+		local rig = cornerRigs[corner]
+		local rt = runtime[corner]
+		if not rig then
+			continue
 		end
-	end
 
-	if bindings.MotorFL then
-		bindings.MotorFL.MotorMaxTorque = frontTorque
-		bindings.MotorFL.AngularVelocity = frontOmega
-	end
-	if bindings.MotorFR then
-		bindings.MotorFR.MotorMaxTorque = frontTorque
-		bindings.MotorFR.AngularVelocity = frontOmega
-	end
-	if bindings.MotorRL then
-		bindings.MotorRL.MotorMaxTorque = rearTorque
-		bindings.MotorRL.AngularVelocity = rearOmega
-	end
-	if bindings.MotorRR then
-		bindings.MotorRR.MotorMaxTorque = rearTorque
-		bindings.MotorRR.AngularVelocity = rearOmega
+		if not rt.Grounded or rt.NormalForce <= 0 then
+			rig.ForceActuator.Force = Vector3.zero
+			continue
+		end
+
+		local wheelCF = rootCF * CFrame.Angles(0, rt.SteerRad, 0)
+		local gNorm = rt.GroundNormal
+		local rawFwd = wheelCF.LookVector - gNorm * wheelCF.LookVector:Dot(gNorm)
+		local fwdAxis = if rawFwd.Magnitude > 1e-4 then rawFwd.Unit else wheelCF.LookVector
+		local rawRight = wheelCF.RightVector - gNorm * wheelCF.RightVector:Dot(gNorm)
+		local rightAxis = if rawRight.Magnitude > 1e-4 then rawRight.Unit else wheelCF.RightVector
+
+		local hubVel = root:GetVelocityAtPosition(rt.HubWorldPos)
+		local vFwd = hubVel:Dot(fwdAxis)
+		local vLat = hubVel:Dot(rightAxis)
+
+		-- Integrate exact ground-rolling spin angle for visual wheel (negative around +X rolls forward)
+		rt.SpinAngle = (rt.SpinAngle - (vFwd * dt) / wheelR) % (math.pi * 2)
+
+		local mCorner = if rig.IsFront then cal.CornerMassFront else cal.CornerMassRear
+		local fLong = 0
+		local fLat = 0
+
+		if staticHoldActive then
+			-- Rock-solid zero-creep hold even halfway up the 6.5% overpass
+			fLong = mCorner * cal.Gravity * fwdAxis.Y - vFwd * mCorner * holdGain
+			fLat = mCorner * cal.Gravity * rightAxis.Y - vLat * mCorner * holdGain
+
+			local maxHold = chassisCfg.StaticHoldFrictionCoeff * rt.NormalForce
+			local horizMag = math.sqrt(fLong * fLong + fLat * fLat)
+			if horizMag > maxHold and horizMag > 1e-4 then
+				local s = maxHold / horizMag
+				fLong *= s
+				fLat *= s
+			end
+		else
+			-- Compensate excess Roblox gravity (196.2 vs 35.0 studs/s^2) on slopes for true 1g grade feel
+			local slopeLongComp = mCorner * excessG * fwdAxis.Y
+			local slopeLatComp = mCorner * excessG * rightAxis.Y
+
+			-- Crisp lateral tire cornering force (mu_lat ~ 1.25)
+			local maxLat = chassisCfg.LateralFrictionCoeff * rt.NormalForce
+			fLat = math.clamp(slopeLatComp - vLat * mCorner * latGain, -maxLat, maxLat)
+
+			-- Longitudinal braking / rear-wheel diesel drive / coasting
+			local maxStopLong = (math.abs(vFwd) * mCorner / dt) * 0.85
+			if isServiceBraking then
+				local brakeDecelSps2 = chassisCfg.ServiceBrakeDecelMps2 * m2s * brakeInput * brakeFactor
+				local brakeMag = math.min(mCorner * brakeDecelSps2, maxStopLong)
+				fLong = slopeLongComp - math.sign(vFwd) * brakeMag
+			elseif gearSpec.Direction == 0 then
+				-- Neutral (N): free coast with gentle rolling resistance
+				local rollMag = math.min(mCorner * chassisCfg.CoastDragDecelMps2 * 0.4 * m2s, maxStopLong * 0.5)
+				fLong = slopeLongComp - math.sign(vFwd) * rollMag
+			else
+				local dir = gearSpec.Direction
+				local maxSps = gearSpec.MaxSpeedStudsPerSec
+				local signedSpeed = forwardSpeedSps * dir
+
+				if effectiveThrottle > 0.01 then
+					if not rig.IsFront then
+						-- Rear-wheel diesel drive (split across RL and RR)
+						if signedSpeed < maxSps then
+							local speedRatio = math.clamp(math.max(signedSpeed, 0) / math.max(maxSps, 1), 0, 1)
+							local torqueCurve = chassisCfg.LowEndTorqueBoost
+								- (chassisCfg.LowEndTorqueBoost - chassisCfg.HighSpeedTorqueFloor) * speedRatio
+							local govFactor = if speedRatio > 0.92 then math.clamp((1 - speedRatio) / 0.08, 0, 1) else 1
+							local driveAccelSps2 = chassisCfg.BaseDriveAccelMps2
+								* m2s
+								* gearSpec.TorqueMultiplier
+								* torqueCurve
+								* effectiveThrottle
+								* govFactor
+							fLong = slopeLongComp + 0.5 * cal.Mass * driveAccelSps2 * dir
+						else
+							local overSps = signedSpeed - maxSps
+							local govBrake = math.min(mCorner * overSps * 4.0, maxStopLong)
+							fLong = slopeLongComp - dir * govBrake
+						end
+					else
+						-- Front wheels free-roll under acceleration
+						local rollMag = math.min(mCorner * chassisCfg.CoastDragDecelMps2 * 0.25 * m2s, maxStopLong * 0.3)
+						fLong = slopeLongComp - math.sign(vFwd) * rollMag
+					end
+				elseif signedSpeed > maxSps and (gearId == "1" or gearId == "2" or gearId == "3") and not rig.IsFront then
+					-- Downhill engine braking in low gears (1, 2, 3)
+					local engBrakeMag = math.min(
+						mCorner * chassisCfg.EngineBrakeDecelMps2 * gearSpec.TorqueMultiplier * m2s,
+						maxStopLong
+					)
+					fLong = slopeLongComp - dir * engBrakeMag
+				else
+					-- Smooth diesel coasting drag
+					local coastMag = math.min(mCorner * chassisCfg.CoastDragDecelMps2 * m2s, maxStopLong * 0.5)
+					fLong = slopeLongComp - math.sign(vFwd) * coastMag
+				end
+			end
+
+			local maxLong = chassisCfg.LongitudinalFrictionCoeff * rt.NormalForce
+			fLong = math.clamp(fLong, -maxLong, maxLong)
+		end
+
+		rig.ForceActuator.Force = upVec * rt.NormalForce + fwdAxis * fLong + rightAxis * fLat
 	end
 
 	-- Throttled telemetry sync to server (brake lights, kneel auto-cancel, air pressure)
@@ -397,52 +615,37 @@ local function stepPhysics(dt: number)
 	end
 end
 
-local function updateVisualRig(dt: number)
+local function updateVisualRig()
 	if not isSeated or not activeRoot then
 		return
 	end
 
 	local chassisCfg = BusConfig.Chassis
-	local suspCfg = BusConfig.Suspension
-	local maxLeanRad = math.rad(chassisCfg.MaxDynamicCasterLeanDeg)
-	local camberPerStudRad = math.rad(chassisCfg.CompressionCamberDegPerStud)
+	-- Dynamic caster/kingpin lean around wheel's local forward axis (+Z back):
+	-- Turning LEFT (steerNorm < 0) -> positive Z roll tilts top of tire LEFT (into the turn)
+	-- Turning RIGHT (steerNorm > 0) -> negative Z roll tilts top of tire RIGHT (into the turn)
+	local casterLeanRad = -currentSteerNorm * math.rad(chassisCfg.MaxDynamicCasterLeanDeg)
 
-	-- Dynamic caster/kingpin lean: top of front wheels leans into the turn (up to 5.5 deg at full lock)
-	local casterLeanRad = -currentSteerNorm * maxLeanRad
-
-	local function updateCornerVisual(
-		corner: "FL" | "FR" | "RL" | "RR",
-		physWheel: BasePart?,
-		visMotor: Motor6D?,
-		spring: SpringConstraint?,
-		isFront: boolean,
-		isRight: boolean
-	)
-		if not physWheel or not visMotor then
-			return
-		end
-		-- Read true angular velocity around wheel's local X axle
-		local localAngVel = physWheel.CFrame:VectorToObjectSpace(physWheel.AssemblyAngularVelocity)
-		spinAngles[corner] = (spinAngles[corner] + localAngVel.X * dt) % (math.pi * 2)
-
-		if isFront then
-			local compression = if spring then math.max(0, suspCfg.RideHeightStuds - spring.CurrentLength) else 0
-			local compCamberRad = (if isRight then 1 else -1) * compression * camberPerStudRad
-			visMotor.Transform = CFrame.Angles(0, 0, casterLeanRad + compCamberRad) * CFrame.Angles(spinAngles[corner], 0, 0)
-		else
-			visMotor.Transform = CFrame.Angles(spinAngles[corner], 0, 0)
+	for _, corner in ipairs(CORNERS) do
+		local rig = cornerRigs[corner]
+		local rt = runtime[corner]
+		if rig and rig.VisualMotor then
+			if rig.IsFront then
+				rig.VisualMotor.Transform = CFrame.new(0, rt.VertOffset, 0)
+					* CFrame.Angles(0, rt.SteerRad, 0)
+					* CFrame.Angles(0, 0, casterLeanRad)
+					* CFrame.Angles(rt.SpinAngle, 0, 0)
+			else
+				rig.VisualMotor.Transform = CFrame.new(0, rt.VertOffset, 0)
+					* CFrame.Angles(rt.SpinAngle, 0, 0)
+			end
 		end
 	end
 
-	updateCornerVisual("FL", bindings.PhysFL, bindings.VisMotorFL, bindings.SpringFL, true, false)
-	updateCornerVisual("FR", bindings.PhysFR, bindings.VisMotorFR, bindings.SpringFR, true, true)
-	updateCornerVisual("RL", bindings.PhysRL, bindings.VisMotorRL, bindings.SpringRL, false, false)
-	updateCornerVisual("RR", bindings.PhysRR, bindings.VisMotorRR, bindings.SpringRR, false, true)
-
-	-- Smoothly rotate 3D steering wheel in sync with steering angle
-	if bindings.SteerWheelMotor then
+	-- Smoothly rotate 3D steering wheel in sync with steering input
+	if steerWheelMotor then
 		local wheelRotRad = -currentSteerNorm * math.rad(chassisCfg.SteeringWheelMaxDeg)
-		bindings.SteerWheelMotor.Transform = CFrame.Angles(wheelRotRad, 0, 0)
+		steerWheelMotor.Transform = CFrame.Angles(wheelRotRad, 0, 0)
 	end
 end
 
@@ -466,11 +669,16 @@ function ChassisDriveController.GetTelemetry(): TelemetryData
 end
 
 function ChassisDriveController.OnSeatedChanged(seated: boolean, bus: Model?)
+	if not seated then
+		zeroAllWheelForces()
+	end
+
 	isSeated = seated
 	activeBus = bus
 	activeBusId = if bus then (bus:GetAttribute("BusId") :: string?) else nil
 	activeRoot = if bus then (bus.PrimaryPart or (bus:FindFirstChild("ChassisRoot") :: BasePart?)) else nil
-	bindings = resolveBindings(bus)
+	resolveBindings(bus)
+	rebuildRaycastParams(bus)
 
 	if seated and activeBusId then
 		task.spawn(function()
@@ -508,7 +716,7 @@ function ChassisDriveController.Start()
 		end
 	end)
 
-	RunService.Heartbeat:Connect(stepPhysics)
+	RunService.PreSimulation:Connect(stepPreSimulation)
 	RunService.RenderStepped:Connect(updateVisualRig)
 end
 

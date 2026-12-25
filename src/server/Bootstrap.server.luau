@@ -41,8 +41,10 @@ local function setupCollisionGroups()
 	PhysicsService:CollisionGroupSetCollidable(groups.Players, groups.Passengers, false)
 	PhysicsService:CollisionGroupSetCollidable(groups.Passengers, groups.Passengers, false)
 
-	-- Dedicated physics wheel collision rules: wheels collide ONLY with world geometry (Default)
-	-- so they never snag on the chassis pan, wheel wells, body shell, or players.
+	-- Walkable interior floor/seat surfaces collide with players/passengers, never with road geometry
+	PhysicsService:CollisionGroupSetCollidable(groups.BusInterior, "Default", false)
+
+	-- Dedicated visual wheel collision rules: never collide with chassis, interior, or players.
 	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.BusChassis, false)
 	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.BusInterior, false)
 	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.BusWheels, false)
