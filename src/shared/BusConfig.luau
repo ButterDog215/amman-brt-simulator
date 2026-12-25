@@ -56,6 +56,7 @@ export type BusActionId =
 	| "ToggleFreeCam"
 	| "CycleMirrors"
 	| "ToggleTooltips"
+	| "CenterSteering"
 
 export type CameraModeId = "DriverPOV" | "ExteriorOrbit" | "FreeCam"
 
@@ -151,9 +152,16 @@ local BusConfig = {
 		SteerSpeedSensitivityStartKmh = 18,
 		SteerSpeedSensitivityMaxKmh = 75,
 		SteerHighSpeedScale = 0.34,
-		SteerResponseRate = 4.2,
-		SteerReturnRate = 5.8,
-		SteeringWheelMaxDeg = 540,
+		SteerLowSpeedFullLockSec = 1.35,
+		SteerTurnRateSpeedStartKmh = 15.0,
+		SteerTurnRateSpeedMaxKmh = 65.0,
+		SteerTurnRateHighSpeedScale = 0.42,
+		SteerCasterMinSpeedKmh = 1.2,
+		SteerCasterRefSpeedKmh = 55.0,
+		SteerCasterMaxRate = 1.35,
+		SteerReverseCasterScale = 0.45,
+		SteerQuickCenterRate = 2.4,
+		SteeringWheelMaxDeg = 720,
 		DoorOpenThrottleInterlock = true,
 		LateralFrictionCoeff = 1.25,
 		LongitudinalFrictionCoeff = 1.35,
@@ -192,9 +200,10 @@ local BusConfig = {
 		MaxDroopTravelStuds = 0.85,
 		DroopTaperFrac = 0.35,
 		MinSpringLengthStuds = 0.60,
-		DampingRatio = 0.46,
-		CompressionDampingRatio = 0.48,
-		ReboundDampingRatio = 0.44,
+		DampingRatio = 0.37,
+		CompressionDampingRatio = 0.44,
+		ReboundDampingRatio = 0.30,
+		MaxCompressionVelocityStudsPerSec = 18.0,
 		BumpStopMultiplier = 4.2,
 		MaxWheelForceMultiplier = 4.5,
 		AntiRollRatioFront = 0.55,
@@ -389,6 +398,7 @@ local BusConfig = {
 		ToggleFreeCam = "ToggleFreeCam" :: BusActionId,
 		CycleMirrors = "CycleMirrors" :: BusActionId,
 		ToggleTooltips = "ToggleTooltips" :: BusActionId,
+		CenterSteering = "CenterSteering" :: BusActionId,
 	}),
 
 	-- Default rebindable keybinds table (zero collisions; laptop-friendly)
@@ -538,6 +548,13 @@ local BusConfig = {
 			DefaultKey = Enum.KeyCode.H,
 			DisplayName = "Toggle Tooltips",
 			Category = "UI",
+			HoldToActivate = false,
+		}) :: KeybindEntry,
+		CenterSteering = table.freeze({
+			Action = "CenterSteering",
+			DefaultKey = Enum.KeyCode.Backspace,
+			DisplayName = "Center Steering",
+			Category = "Systems",
 			HoldToActivate = false,
 		}) :: KeybindEntry,
 	}),

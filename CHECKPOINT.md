@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: M1.4 — Subtle Air-Ride Suspension Calibration, Zero Driver-Weight Lean & Smooth ZF Torque-Blended Shifts (`backup/M1.4-20261225`).
+Completed: M1.5 — Speed-Dependent Steering + Bottom X-Axis Steering Bar, True Bump-Coupled Air-Ride & Real Rounded Speedbumps (`backup/M1.5-20261225`).
 Next: M2 — Blender 4-Module Otokar Kent C Art Meshes / Route 99 Chunk 1 (per roadmap).

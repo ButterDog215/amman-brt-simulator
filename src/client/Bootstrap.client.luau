@@ -38,6 +38,7 @@ BusInputRouter.RegisterClientHandler("CycleCamera", CameraController.CycleMode)
 BusInputRouter.RegisterClientHandler("ToggleFreeCam", CameraController.ToggleFreeCam)
 BusInputRouter.RegisterClientHandler("CycleMirrors", MirrorOverlay.CycleMode)
 BusInputRouter.RegisterClientHandler("ToggleTooltips", CockpitInteract.ToggleTooltips)
+BusInputRouter.RegisterClientHandler("CenterSteering", ChassisDriveController.RequestCenterSteering)
 
 BusInputRouter.OnSeatedChanged(function(seated: boolean, bus: Model?, seat: BasePart?)
 	CameraController.OnSeatedChanged(seated, bus, seat)

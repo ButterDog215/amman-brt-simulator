@@ -7,7 +7,7 @@
 	  - 1:1 mock Amman BRT station platform matched to Kent C low-floor sill height
 	  - Drivable 6.5% incline and decline test overpass
 	  - Painted 12m turning-radius test circle
-	  - Gentle suspension ripple strip
+	  - Rounded urban speedbump test lane
 ]]
 
 local Workspace = game:GetService("Workspace")
@@ -422,33 +422,53 @@ local function buildTurningCircle(root: Folder, origin: Vector3)
 	)
 end
 
-local function buildSuspensionRippleStrip(root: Folder, origin: Vector3)
-	local rippleFolder = Instance.new("Folder")
-	rippleFolder.Name = "SuspensionRippleStrip"
-	rippleFolder.Parent = root
+local function buildSpeedbumpTestLane(root: Folder, origin: Vector3)
+	local laneFolder = Instance.new("Folder")
+	laneFolder.Name = "SpeedbumpTestLane"
+	laneFolder.Parent = root
 
-	local startX = origin.X + m2s(24.0)
+	-- 5 real rounded urban speedbumps spaced 25 studs apart (> 20.14-stud Kent C wheelbase)
+	-- Cylindrical arch geometry: crown h = 0.40 studs (~11.2 cm), footprint w = 2.80 studs (~0.78 m)
+	-- Radius R = ((w/2)^2 + h^2) / (2h) = (1.40^2 + 0.40^2) / 0.80 = 2.65 studs (D = 5.30 studs)
+	local startX = origin.X + m2s(20.0)
 	local laneZ = origin.Z + m2s(52.0)
-	local stripWidth = m2s(4.2)
-	local barCount = 18
-	local spacing = m2s(1.9)
-	local cylinderDiameter = m2s(0.26)
-	local peakHeightAboveAsphalt = m2s(0.055) -- Gentle 5.5cm ripple crown
+	local bumpWidth = m2s(4.6)
+	local bumpCount = 5
+	local spacingStuds = 25.0
+	local crownHeight = 0.40
+	local halfFootprint = 1.40
+	local cylRadius = (halfFootprint * halfFootprint + crownHeight * crownHeight) / (2 * crownHeight)
+	local cylDiameter = cylRadius * 2
+	local centerY = origin.Y + crownHeight - cylRadius
 
-	for i = 1, barCount do
-		local xPos = startX + (i - 1) * spacing
-		local bar = Instance.new("Part")
-		bar.Name = `RippleBar_{i}`
-		bar.Shape = Enum.PartType.Cylinder
-		-- Cylinder length is along local X; rotate 90 deg around Y so it spans Z across the lane
-		bar.Size = Vector3.new(stripWidth, cylinderDiameter, cylinderDiameter)
-		local centerY = origin.Y + peakHeightAboveAsphalt - cylinderDiameter / 2
-		bar.CFrame = CFrame.new(xPos, centerY, laneZ) * CFrame.Angles(0, math.pi / 2, 0)
-		bar.Color = if i % 2 == 0 then COLOR_CONCRETE else COLOR_SAFETY_YELLOW
-		bar.Material = Enum.Material.Concrete
-		bar.Anchored = true
-		bar.CanCollide = true
-		bar.Parent = rippleFolder
+	-- Alternating yellow-and-black coaxial segments across the lane width (zero z-fighting, smooth curve)
+	local segmentCount = 7
+	local segWidth = bumpWidth / segmentCount
+
+	for i = 1, bumpCount do
+		local xPos = startX + (i - 1) * spacingStuds
+		local bumpModel = Instance.new("Model")
+		bumpModel.Name = `RoundedSpeedbump_{i}`
+		bumpModel.Parent = laneFolder
+
+		for seg = 1, segmentCount do
+			local zOffset = -bumpWidth / 2 + (seg - 0.5) * segWidth
+			local isYellow = (seg % 2 == 1)
+
+			local part = Instance.new("Part")
+			part.Name = `Segment_{seg}`
+			part.Shape = Enum.PartType.Cylinder
+			-- Cylinder length is along local X; rotate 90 deg around Y so it spans Z across the lane
+			part.Size = Vector3.new(segWidth, cylDiameter, cylDiameter)
+			part.CFrame = CFrame.new(xPos, centerY, laneZ + zOffset) * CFrame.Angles(0, math.pi / 2, 0)
+			part.Color = if isYellow then COLOR_SAFETY_YELLOW else COLOR_CHARCOAL
+			part.Material = if isYellow then Enum.Material.SmoothPlastic else Enum.Material.Asphalt
+			part.Anchored = true
+			part.CanCollide = true
+			part.TopSurface = Enum.SurfaceType.Smooth
+			part.BottomSurface = Enum.SurfaceType.Smooth
+			part.Parent = bumpModel
+		end
 	end
 end
 
@@ -472,7 +492,7 @@ function TestPadBuilder.Build(): Folder?
 	buildMockBrtStation(root, origin)
 	buildGradeOverpass(root, origin)
 	buildTurningCircle(root, origin)
-	buildSuspensionRippleStrip(root, origin)
+	buildSpeedbumpTestLane(root, origin)
 
 	return root
 end

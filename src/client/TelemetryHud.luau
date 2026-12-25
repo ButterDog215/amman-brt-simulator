@@ -26,6 +26,8 @@ local airLabel: TextLabel? = nil
 local parkBadge: TextLabel? = nil
 local doorBadge: TextLabel? = nil
 local kneelBadge: TextLabel? = nil
+local steerBar: Frame? = nil
+local steerDot: Frame? = nil
 
 local function makeMetricLabel(name: string, parent: Instance, order: number, bold: boolean): TextLabel
 	local lbl = Instance.new("TextLabel")
@@ -120,6 +122,64 @@ local function buildUi()
 	parkBadge = makePill("ParkBadge", "PARK", strip, 5)
 	doorBadge = makePill("DoorBadge", "DOOR LOCK", strip, 6)
 	kneelBadge = makePill("KneelBadge", "KNEEL", strip, 7)
+
+	-- Minimal bottom-center X-axis steering bar (frosted-white, 1px border, center tick, moving black dot)
+	local bar = Instance.new("Frame")
+	bar.Name = "SteeringAxisBar"
+	bar.Visible = false
+	bar.AnchorPoint = Vector2.new(0.5, 1)
+	bar.Position = UDim2.new(0.5, 0, 1, -16)
+	bar.Size = UDim2.fromOffset(180, 18)
+	UiTheme.StyleFrostedCard(bar, {
+		CornerRadius = 9,
+		Padding = 0,
+		StrokeThickness = 1,
+		BackgroundTransparency = 0.24,
+	})
+	bar.Parent = gui
+	steerBar = bar
+
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.BackgroundTransparency = 1
+	track.Position = UDim2.fromOffset(10, 0)
+	track.Size = UDim2.new(1, -20, 1, 0)
+	track.Parent = bar
+
+	local axisLine = Instance.new("Frame")
+	axisLine.Name = "AxisLine"
+	axisLine.AnchorPoint = Vector2.new(0.5, 0.5)
+	axisLine.Position = UDim2.fromScale(0.5, 0.5)
+	axisLine.Size = UDim2.new(1, 0, 0, 1)
+	axisLine.BorderSizePixel = 0
+	axisLine.BackgroundColor3 = UiTheme.Colors.FrostedBorder
+	axisLine.BackgroundTransparency = 0.2
+	axisLine.Parent = track
+
+	local centerTick = Instance.new("Frame")
+	centerTick.Name = "CenterTick"
+	centerTick.AnchorPoint = Vector2.new(0.5, 0.5)
+	centerTick.Position = UDim2.fromScale(0.5, 0.5)
+	centerTick.Size = UDim2.fromOffset(1, 10)
+	centerTick.BorderSizePixel = 0
+	centerTick.BackgroundColor3 = UiTheme.Colors.TextDark
+	centerTick.BackgroundTransparency = 0.45
+	centerTick.Parent = track
+
+	local dot = Instance.new("Frame")
+	dot.Name = "SteerDot"
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Position = UDim2.fromScale(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(8, 8)
+	dot.BorderSizePixel = 0
+	dot.BackgroundColor3 = UiTheme.Colors.TextDark
+	dot.ZIndex = 2
+	dot.Parent = track
+
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(1, 0)
+	dotCorner.Parent = dot
+	steerDot = dot
 end
 
 local function refresh()
@@ -127,11 +187,18 @@ local function refresh()
 		return
 	end
 	container.Visible = isSeated
+	if steerBar then
+		steerBar.Visible = isSeated
+	end
 	if not isSeated then
 		return
 	end
 
 	local data = ChassisDriveController.GetTelemetry()
+	if steerDot then
+		local xFrac = 0.5 + math.clamp(data.SteerPos, -1, 1) * 0.5
+		steerDot.Position = UDim2.fromScale(xFrac, 0.5)
+	end
 	if speedLabel then
 		speedLabel.Text = `{math.floor(data.SpeedKmh + 0.5)} km/h`
 	end
