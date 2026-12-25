@@ -32,7 +32,11 @@ assert(functions.GetBusState ~= nil, "GetBusState remote missing")
 assert(GameConfig.STUDS_PER_METER > 0, "GameConfig scale invalid")
 assert(#RouteConfig.Route99.Stops == 10, "Route 99 stop count mismatch")
 assert(UiTheme.Colors.BrtCrimson ~= nil, "UiTheme missing BrtCrimson")
-assert(BusConfig.ModelId == "OtokarKentC_12m", "BusConfig model mismatch")
+
+local activeVehicle = BusConfig.Vehicles[BusConfig.ActiveVehicleId]
+assert(activeVehicle ~= nil, "BusConfig active vehicle preset missing")
+assert(BusConfig.ActiveVehicle == activeVehicle, "BusConfig active vehicle mismatch")
+assert(BusConfig.ModelId == activeVehicle.ModelId, "BusConfig model mismatch")
 
 -- Wire unified input router <-> camera, chassis drive, cockpit interaction, mirrors & telemetry
 BusInputRouter.SetFreeCamCheck(CameraController.IsFreeCam)

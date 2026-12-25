@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local BusConfig = require(Shared:WaitForChild("BusConfig"))
 local TestPadBuilder = require(Shared:WaitForChild("TestPadBuilder"))
 
 local BusChassisBuilder = require(script.Parent:WaitForChild("BusChassisBuilder"))
@@ -113,17 +114,22 @@ local function onPlayerAdded(player: Player)
 	end
 end
 
--- 1. Initialize centralized remotes & player settings persistence
+-- 1. Validate active vehicle preset & initialize centralized remotes
+local activeVehicle = BusConfig.Vehicles[BusConfig.ActiveVehicleId]
+assert(activeVehicle ~= nil, "BusConfig active vehicle preset missing")
+assert(BusConfig.ActiveVehicle == activeVehicle, "BusConfig active vehicle mismatch")
+assert(BusConfig.ModelId == activeVehicle.ModelId, "BusConfig model mismatch")
+
 Remotes.InitServer()
 PlayerSettingsServer.Start()
 
 -- 2. Register collision groups
 setupCollisionGroups()
 
--- 3. Build Kent C Proving Ground and unanchored drivable 1:1 Otokar Kent C bus
+-- 3. Build Proving Ground and unanchored drivable 1:1 active vehicle chassis + graybox body
 if GameConfig.UseFlatTestPad then
 	TestPadBuilder.Build()
-	local chassis = BusChassisBuilder.Build("KentC_Test_01")
+	local chassis = BusChassisBuilder.Build(activeVehicle.DefaultBusId)
 	local visualHandle = GrayboxBusBuilder.AttachToChassis(chassis)
 	BusStateController.Start()
 	BusStateController.RegisterBus(visualHandle)
