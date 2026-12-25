@@ -230,7 +230,11 @@ local function refresh()
 		doorBadge.TextColor3 = UiTheme.Colors.BrtCrimson
 	end
 	if kneelBadge then
-		kneelBadge.Visible = data.KneelActive
+		local isKneelingOrKneeled = data.KneelState ~= "Level"
+		kneelBadge.Visible = isKneelingOrKneeled
+		if isKneelingOrKneeled then
+			kneelBadge.Text = string.upper(data.KneelState)
+		end
 		kneelBadge.TextColor3 = UiTheme.Colors.KentkartTeal
 	end
 end

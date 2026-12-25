@@ -644,7 +644,7 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	local midRow: { { Action: BusConfig.BusActionId, Label: string } } = {
 		{ Action = "ToggleHazards", Label = "HAZ" },
 		{ Action = "ToggleParkingBrake", Label = "PARK" },
-		{ Action = "ToggleKneel", Label = "KNL" },
+		{ Action = "ToggleKneel", Label = "KNEEL" },
 	}
 	for i, def in ipairs(midRow) do
 		switches[def.Action] = createSwitchButton(def.Action, def.Label, btnSize, panelCF * CFrame.new(m2s(-0.02) + (i - 1) * 0.40, 0.08, 0.0), groundCF, root, dashFolder)

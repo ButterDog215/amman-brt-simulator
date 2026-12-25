@@ -289,7 +289,7 @@ local function handleBusAction(player: Player, actionId: unknown, requestedBusId
 		if state.KneelActive then
 			state.KneelActive = false
 			changed = true
-		elseif getBusSpeedKmh(managed) <= BusConfig.Suspension.KneelMaxSpeedKmh then
+		elseif getBusSpeedKmh(managed) <= BusConfig.Kneel.MaxActivateSpeedKmh then
 			state.KneelActive = true
 			changed = true
 		end

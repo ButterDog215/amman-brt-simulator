@@ -21,10 +21,12 @@ local BusConfig = require(Shared:WaitForChild("BusConfig"))
 local UiTheme = require(script.Parent:WaitForChild("UiTheme"))
 local BusInputRouter = require(script.Parent:WaitForChild("BusInputRouter"))
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
+local ChassisDriveController = require(script.Parent:WaitForChild("ChassisDriveController"))
 
 type BusActionId = BusConfig.BusActionId
 type CameraModeId = BusConfig.CameraModeId
 type MirrorModeId = BusConfig.MirrorModeId
+type KneelStateId = BusConfig.KneelStateId
 
 local CockpitInteract = {}
 
@@ -42,11 +44,16 @@ local tooltipKeycapLabel: TextLabel? = nil
 local statusBar: Frame? = nil
 local camModeLabel: TextLabel? = nil
 local mirrorModeLabel: TextLabel? = nil
+local kneelButton: TextButton? = nil
 local seatAdjustButton: TextButton? = nil
 local tooltipToggleButton: TextButton? = nil
+local noticeFrame: Frame? = nil
+local noticeLabel: TextLabel? = nil
+local noticeToken = 0
 
 local currentCameraMode: CameraModeId = BusConfig.Camera.DefaultMode
 local currentMirrorMode: MirrorModeId = BusConfig.Mirrors.DefaultMode
+local currentKneelState: KneelStateId = "Level"
 local started = false
 
 local function updateStatusBarVisuals()
@@ -62,6 +69,15 @@ local function updateStatusBarVisuals()
 	if mirrorModeLabel then
 		local mirKey = BusInputRouter.GetKeyLabelForAction("CycleMirrors")
 		mirrorModeLabel.Text = `MIR: {currentMirrorMode} [{mirKey}]`
+	end
+	if kneelButton then
+		local kneelKey = BusInputRouter.GetKeyLabelForAction("ToggleKneel")
+		local isActive = currentKneelState ~= "Level"
+		kneelButton.Text = `KNEEL [{kneelKey}]`
+		kneelButton.Font = if isActive then Enum.Font.GothamBold else Enum.Font.GothamMedium
+		kneelButton.TextColor3 = if isActive
+			then UiTheme.Colors.KentkartTeal
+			else UiTheme.Colors.TextDark
 	end
 	if seatAdjustButton then
 		local seatKey = BusInputRouter.GetKeyLabelForAction("ToggleSeatAdjust")
@@ -211,13 +227,30 @@ local function buildUi()
 	mirLbl.Parent = bar
 	mirrorModeLabel = mirLbl
 
+	local kneelBtn = Instance.new("TextButton")
+	kneelBtn.Name = "KneelToggle"
+	kneelBtn.BackgroundTransparency = 1
+	kneelBtn.AutoButtonColor = false
+	kneelBtn.AutomaticSize = Enum.AutomaticSize.XY
+	kneelBtn.Size = UDim2.fromOffset(0, 16)
+	kneelBtn.LayoutOrder = 3
+	UiTheme.ApplyTextStyle(kneelBtn, UiTheme.Typography.Caption)
+	kneelBtn.Font = Enum.Font.GothamMedium
+	kneelBtn.TextColor3 = UiTheme.Colors.TextDark
+	kneelBtn.Parent = bar
+	kneelButton = kneelBtn
+
+	kneelBtn.Activated:Connect(function()
+		BusInputRouter.TriggerAction("ToggleKneel")
+	end)
+
 	local seatBtn = Instance.new("TextButton")
 	seatBtn.Name = "SeatAdjustHint"
 	seatBtn.BackgroundTransparency = 1
 	seatBtn.AutoButtonColor = false
 	seatBtn.AutomaticSize = Enum.AutomaticSize.XY
 	seatBtn.Size = UDim2.fromOffset(0, 16)
-	seatBtn.LayoutOrder = 3
+	seatBtn.LayoutOrder = 4
 	UiTheme.ApplyTextStyle(seatBtn, UiTheme.Typography.Caption)
 	seatBtn.Font = Enum.Font.GothamMedium
 	seatBtn.TextColor3 = UiTheme.Colors.TextDark
@@ -234,7 +267,7 @@ local function buildUi()
 	tipBtn.AutoButtonColor = false
 	tipBtn.AutomaticSize = Enum.AutomaticSize.XY
 	tipBtn.Size = UDim2.fromOffset(0, 16)
-	tipBtn.LayoutOrder = 4
+	tipBtn.LayoutOrder = 5
 	UiTheme.ApplyTextStyle(tipBtn, UiTheme.Typography.Caption)
 	tipBtn.Font = Enum.Font.GothamBold
 	tipBtn.TextColor3 = UiTheme.Colors.TextDark
@@ -244,6 +277,35 @@ local function buildUi()
 	tipBtn.Activated:Connect(function()
 		CockpitInteract.ToggleTooltips()
 	end)
+
+	-- Brief subtle frosted-white status notice above the bottom-right strip (e.g. "Stop to kneel")
+	local notice = Instance.new("Frame")
+	notice.Name = "CockpitNoticeTooltip"
+	notice.Visible = false
+	notice.AnchorPoint = Vector2.new(1, 1)
+	notice.Position = UDim2.new(1, -14, 1, -46)
+	notice.AutomaticSize = Enum.AutomaticSize.XY
+	notice.Size = UDim2.fromOffset(0, 24)
+	notice.ZIndex = 18
+	UiTheme.StyleFrostedCard(notice, {
+		CornerRadius = 5,
+		Padding = 6,
+		StrokeThickness = 1,
+	})
+	notice.Parent = gui
+	noticeFrame = notice
+
+	local noticeLbl = Instance.new("TextLabel")
+	noticeLbl.Name = "NoticeText"
+	noticeLbl.BackgroundTransparency = 1
+	noticeLbl.AutomaticSize = Enum.AutomaticSize.XY
+	noticeLbl.Size = UDim2.fromOffset(0, 16)
+	noticeLbl.Text = ""
+	UiTheme.ApplyTextStyle(noticeLbl, UiTheme.Typography.Caption)
+	noticeLbl.Font = Enum.Font.GothamMedium
+	noticeLbl.TextColor3 = UiTheme.Colors.TextDark
+	noticeLbl.Parent = notice
+	noticeLabel = noticeLbl
 
 	-- Shared subtle hover Highlight
 	local hl = Instance.new("Highlight")
@@ -363,8 +425,27 @@ function CockpitInteract.SetMirrorMode(mode: MirrorModeId)
 	updateStatusBarVisuals()
 end
 
+function CockpitInteract.ShowBriefNotice(message: string, durationSec: number?)
+	if not noticeFrame or not noticeLabel then
+		return
+	end
+	noticeToken += 1
+	local myToken = noticeToken
+	noticeLabel.Text = message
+	noticeFrame.Visible = true
+	task.delay(durationSec or 1.8, function()
+		if noticeToken == myToken and noticeFrame then
+			noticeFrame.Visible = false
+		end
+	end)
+end
+
 function CockpitInteract.OnSeatedChanged(_seated: boolean)
 	clearHover()
+	currentKneelState = "Level"
+	if noticeFrame then
+		noticeFrame.Visible = false
+	end
 	updateStatusBarVisuals()
 end
 
@@ -394,6 +475,13 @@ function CockpitInteract.Start()
 
 	RunService.RenderStepped:Connect(function()
 		updateHoverRaycast()
+		if BusInputRouter.IsSeatedInBus() then
+			local nextKneelState = ChassisDriveController.GetTelemetry().KneelState
+			if nextKneelState ~= currentKneelState then
+				currentKneelState = nextKneelState
+				updateStatusBarVisuals()
+			end
+		end
 	end)
 end
 

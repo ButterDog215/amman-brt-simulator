@@ -234,7 +234,10 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	model.Name = BUS_MODEL_NAME
 	model:SetAttribute("BusId", resolvedBusId)
 	model:SetAttribute("VehicleId", BusConfig.ActiveVehicleId)
+	model:SetAttribute("KneelTarget", false)
 	model:SetAttribute("TargetKneel", false)
+	model:SetAttribute("KneelAlpha", 0)
+	model:SetAttribute("KneelState", "Level")
 	model:SetAttribute("Gear", BusConfig.Transmission.DefaultGear)
 	model:SetAttribute("ParkingBrakeOn", true)
 	model:SetAttribute("DoorInterlockActive", true)
@@ -273,6 +276,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	makeAttachment("EngineAudioAnchor", chassisRoot, anchors.Audio.Engine)
 	makeAttachment("CabinAudioAnchor", chassisRoot, anchors.Audio.Cabin)
 	makeAttachment("BrakeAudioAnchor", chassisRoot, anchors.Audio.Brake)
+	makeAttachment("KneelAudioAnchor", chassisRoot, anchors.Audio.KneelRight)
 	makeAttachment("FrontDoorAudioAnchor", chassisRoot, anchors.Audio.FrontDoor)
 	makeAttachment("MidDoorAudioAnchor", chassisRoot, anchors.Audio.MidDoor)
 	makeAttachment("CockpitAudioAnchor", chassisRoot, anchors.Audio.Cockpit)

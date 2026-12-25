@@ -303,6 +303,16 @@ function BusInputRouter.OnSeatedChanged(callback: SeatedCallback)
 	end
 end
 
+function BusInputRouter.SendServerAction(actionId: BusActionId)
+	if not isSeated then
+		return
+	end
+	if SERVER_ACTIONS[actionId] then
+		local remote = Remotes.GetEvent("BusActionRequest")
+		remote:FireServer(actionId, activeBusId)
+	end
+end
+
 function BusInputRouter.TriggerAction(actionId: BusActionId)
 	if not isSeated then
 		return
@@ -314,10 +324,7 @@ function BusInputRouter.TriggerAction(actionId: BusActionId)
 		return
 	end
 
-	if SERVER_ACTIONS[actionId] then
-		local remote = Remotes.GetEvent("BusActionRequest")
-		remote:FireServer(actionId, activeBusId)
-	end
+	BusInputRouter.SendServerAction(actionId)
 end
 
 local function findActionForKey(keyCode: Enum.KeyCode): BusActionId?

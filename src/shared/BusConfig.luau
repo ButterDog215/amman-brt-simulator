@@ -64,6 +64,19 @@ export type CameraModeId = "DriverPOV" | "ExteriorOrbit" | "FreeCam"
 
 export type MirrorModeId = "Both" | "RightOnly" | "Off"
 
+export type KneelStateId = "Level" | "Kneeling" | "Kneeled" | "Raising"
+
+export type KneelConfig = {
+	KeyCode: Enum.KeyCode,
+	DropMeters: number,
+	DropStuds: number,
+	KneelDuration: number,
+	RaiseDuration: number,
+	MaxActivateSpeedKmh: number,
+	AutoUnkneelSpeedKmh: number,
+	AirPressureCostBar: number,
+}
+
 export type KeybindEntry = {
 	Action: BusActionId,
 	DefaultKey: Enum.KeyCode,
@@ -107,7 +120,7 @@ local KL_ROOF_CROWN_M = 2.86 -- 10.21 studs (body roof crown beneath AC pod)
 local KL_AC_POD_H_M = KL_HEIGHT_M - KL_ROOF_CROWN_M -- 0.23 m (0.82 studs)
 local KL_GROUND_CLEARANCE_M = 0.30 -- 1.07 studs (lower skirt; 7 deg approach/departure)
 local KL_LOW_FLOOR_M = 0.34 -- 1.21 studs (front/mid low-entry aisle)
-local KL_KNEEL_DROP_M = 0.24 -- 0.86 studs (curbside kneel keeps skirt clear of road)
+local KL_KNEEL_DROP_M = 0.11 -- ~0.39 studs right-side ECAS kneel (~2.5-3 deg curb lean, ~0.68 studs skirt clearance)
 local KL_WHEELBASE_M = 6.00 -- 21.43 studs
 local KL_FRONT_OVERHANG_M = 2.67 -- 9.54 studs -> Front Axle at +3.32 m forward (Roblox Z = -3.32 m)
 local KL_REAR_OVERHANG_M = 3.31 -- 11.82 studs -> Rear Axle at -2.68 m aft (Roblox Z = +2.68 m)
@@ -235,11 +248,24 @@ local KING_LONG_PRESET = table.freeze({
 			Engine = Vector3.new(-m2s(0.65), m2s(0.55), m2s(KL_HALF_L_M - 1.60)),
 			Cabin = Vector3.new(0, m2s(2.05), -m2s(0.40)),
 			Brake = Vector3.new(0, -m2s(0.04), -m2s((KL_FRONT_AXLE_FWD_M + KL_REAR_AXLE_FWD_M) * 0.5)),
+			KneelRight = Vector3.new(m2s(KL_HALF_W_M - 0.18), -m2s(0.04), -m2s((KL_FRONT_AXLE_FWD_M + KL_REAR_AXLE_FWD_M) * 0.5)),
 			FrontDoor = Vector3.new(m2s(KL_HALF_W_M - 0.18), m2s(KL_DOOR_HEIGHT_M), -m2s(KL_FRONT_DOOR_CENTER_M)),
 			MidDoor = Vector3.new(m2s(KL_HALF_W_M - 0.18), m2s(KL_DOOR_HEIGHT_M), -m2s(KL_MID_DOOR_CENTER_M)),
 			Cockpit = Vector3.new(-m2s(0.60), m2s(0.85), -m2s(KL_HALF_L_M - 0.85)),
 		}),
 	}),
+
+	-- Per-vehicle ECAS right-side (+X curb) air-suspension kneeling spec
+	Kneel = table.freeze({
+		KeyCode = Enum.KeyCode.K,
+		DropMeters = KL_KNEEL_DROP_M,
+		DropStuds = m2s(KL_KNEEL_DROP_M),
+		KneelDuration = 1.6,
+		RaiseDuration = 2.0,
+		MaxActivateSpeedKmh = 5.0,
+		AutoUnkneelSpeedKmh = 6.0,
+		AirPressureCostBar = 0.25,
+	}) :: KneelConfig,
 })
 
 -- Multi-bus preset table (add Otokar_Vectio_C or other fleet models here)
@@ -260,6 +286,7 @@ local BusConfig = {
 	Dimensions = ACTIVE_VEHICLE.Dimensions,
 	Performance = ACTIVE_VEHICLE.Performance,
 	Anchors = ACTIVE_VEHICLE.Anchors,
+	Kneel = ACTIVE_VEHICLE.Kneel,
 
 	-- Set false to hide outer graybox body panels while leaving floor, wheels, seat & dashboard visible
 	ShowGrayboxBody = true,
@@ -354,10 +381,10 @@ local BusConfig = {
 		PitchTransferLeverArmStuds = 4.05,
 		BrakePitchTransferScale = 1.10,
 		AccelPitchTransferScale = 3.20,
-		KneelDropMeters = KL_KNEEL_DROP_M,
-		KneelDropStuds = m2s(KL_KNEEL_DROP_M),
-		KneelTransitionSeconds = 1.6,
-		KneelMaxSpeedKmh = 2.0,
+		KneelDropMeters = ACTIVE_VEHICLE.Kneel.DropMeters,
+		KneelDropStuds = ACTIVE_VEHICLE.Kneel.DropStuds,
+		KneelTransitionSeconds = ACTIVE_VEHICLE.Kneel.KneelDuration,
+		KneelMaxSpeedKmh = ACTIVE_VEHICLE.Kneel.MaxActivateSpeedKmh,
 	}),
 
 	-- Pneumatic air-brake system targets (~8.5 bar normal operating pressure)
@@ -460,7 +487,7 @@ local BusConfig = {
 		LeftIndicator = makeKeybind("LeftIndicator", Enum.KeyCode.Q, "Left Indicator", "Lights"),
 		RightIndicator = makeKeybind("RightIndicator", Enum.KeyCode.E, "Right Indicator", "Lights"),
 		ToggleParkingBrake = makeKeybind("ToggleParkingBrake", Enum.KeyCode.P, "Parking Brake", "Systems"),
-		ToggleKneel = makeKeybind("ToggleKneel", Enum.KeyCode.K, "Kneel Bus", "Systems"),
+		ToggleKneel = makeKeybind("ToggleKneel", ACTIVE_VEHICLE.Kneel.KeyCode, "Kneel Bus", "Systems"),
 		ToggleWipers = makeKeybind("ToggleWipers", Enum.KeyCode.T, "Wipers", "Systems"),
 		Horn = makeKeybind("Horn", Enum.KeyCode.B, "Horn", "Systems", true),
 		Gear1 = makeKeybind("Gear1", Enum.KeyCode.One, "Gear 1", "Transmission"),

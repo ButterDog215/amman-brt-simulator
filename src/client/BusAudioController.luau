@@ -12,6 +12,7 @@ local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -28,6 +29,7 @@ type AudioAnchors = {
 	Engine: Attachment?,
 	Cabin: Attachment?,
 	Brake: Attachment?,
+	KneelRight: Attachment?,
 	FrontDoor: Attachment?,
 	MidDoor: Attachment?,
 	Cockpit: Attachment?,
@@ -64,6 +66,9 @@ local lastClankTime = 0
 local lastSwitchClickTime = 0
 local lastBlinkLit = false
 local prevSpeedKmh = 0
+local lastKneelState = "Level"
+local kneelStateConn: RBXScriptConnection? = nil
+local activeKneelSound: Sound? = nil
 local started = false
 
 local function isValidSoundId(soundId: string?): boolean
@@ -167,13 +172,13 @@ local function playOneShot(
 	volumeScale: number,
 	pitchOverride: number?,
 	group: SoundGroup?
-)
+): Sound?
 	if not parent or not isValidSoundId(cue.SoundId) then
-		return
+		return nil
 	end
 	local vol = cue.BaseVolume * math.clamp(volumeScale, 0, 1.5)
 	if vol <= 0.002 then
-		return
+		return nil
 	end
 
 	local pitch = if pitchOverride ~= nil
@@ -199,7 +204,7 @@ local function playOneShot(
 	end)
 	if not ok then
 		sound:Destroy()
-		return
+		return nil
 	end
 
 	sound.Ended:Connect(function()
@@ -208,6 +213,47 @@ local function playOneShot(
 		end
 	end)
 	Debris:AddItem(sound, 6.0)
+	return sound
+end
+
+local function fadeOutSound(sound: Sound?)
+	if not sound or not sound.Parent then
+		return
+	end
+	local tween = TweenService:Create(sound, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { Volume = 0 })
+	tween.Completed:Connect(function()
+		if sound.Parent then
+			pcall(function()
+				sound:Stop()
+				sound:Destroy()
+			end)
+		end
+	end)
+	tween:Play()
+end
+
+local function handleKneelStateTransition(nextState: unknown)
+	if typeof(nextState) ~= "string" or nextState == lastKneelState then
+		return
+	end
+	lastKneelState = nextState
+
+	local cues = BusConfig.Audio.Cues
+	local cue = if isValidSoundId(cues.KneelAirDump.SoundId)
+		then cues.KneelAirDump
+		elseif isValidSoundId(cues.AirBrakeExhaust.SoundId) then cues.AirBrakeExhaust
+		else cues.ParkingBrakeHiss
+	local anchor = anchors.KneelRight or anchors.Brake
+
+	if nextState == "Kneeling" then
+		-- Pitched-down, slightly lengthened pneumatic air-exhaust hiss at right-side chassis
+		fadeOutSound(activeKneelSound)
+		activeKneelSound = playOneShot(cue, anchor, 0.95, 0.78, exteriorGroup)
+	elseif nextState == "Raising" then
+		-- Softer, shorter pneumatic valve/fill hiss as air bags re-inflate
+		fadeOutSound(activeKneelSound)
+		activeKneelSound = playOneShot(cue, anchor, 0.55, 1.12, exteriorGroup)
+	end
 end
 
 local function getCockpitScale(): number
@@ -230,6 +276,12 @@ local function bindToBus(bus: Model?)
 	if bus == boundBus and bus ~= nil then
 		return
 	end
+	if kneelStateConn then
+		kneelStateConn:Disconnect()
+		kneelStateConn = nil
+	end
+	fadeOutSound(activeKneelSound)
+	activeKneelSound = nil
 	destroyLoopRig()
 	boundBus = bus
 	boundBusId = nil
@@ -237,6 +289,7 @@ local function bindToBus(bus: Model?)
 	tellTaleL = nil
 	tellTaleR = nil
 	lastBlinkLit = false
+	lastKneelState = "Level"
 
 	if not bus then
 		return
@@ -257,10 +310,19 @@ local function bindToBus(bus: Model?)
 		Engine = findAtt("EngineAudioAnchor"),
 		Cabin = findAtt("CabinAudioAnchor"),
 		Brake = findAtt("BrakeAudioAnchor"),
+		KneelRight = findAtt("KneelAudioAnchor"),
 		FrontDoor = findAtt("FrontDoorAudioAnchor"),
 		MidDoor = findAtt("MidDoorAudioAnchor"),
 		Cockpit = findAtt("CockpitAudioAnchor"),
 	}
+
+	local initialKneelState = bus:GetAttribute("KneelState")
+	if typeof(initialKneelState) == "string" then
+		lastKneelState = initialKneelState
+	end
+	kneelStateConn = bus:GetAttributeChangedSignal("KneelState"):Connect(function()
+		handleKneelStateTransition(bus:GetAttribute("KneelState"))
+	end)
 
 	local cockpitMount = bus:FindFirstChild("CockpitMount")
 	if cockpitMount then
@@ -316,10 +378,8 @@ local function handleStateSnapshot(nextSnap: BusStateSnapshot)
 		playSwitchClick()
 	end
 
-	-- Kneel pneumatic air dump / compressor cycle
+	-- Kneel cockpit switch click (pneumatic air-exhaust / fill hiss is driven by KneelState transitions)
 	if nextSnap.KneelActive ~= prev.KneelActive then
-		local pitch = if nextSnap.KneelActive then cues.KneelAirDump.PitchMin else cues.KneelAirDump.PitchMax
-		playOneShot(cues.KneelAirDump, anchors.Brake, 1.0, pitch, exteriorGroup)
 		playSwitchClick()
 	end
 

@@ -37,6 +37,9 @@ type PhysicsBusEntry = {
 	SavedMassless: { [BasePart]: boolean },
 	SeatedDescendantConn: RBXScriptConnection?,
 	RaycastParams: RaycastParams,
+	KneelAlpha: number,
+	KneelState: BusConfig.KneelStateId,
+	ReportedSpeedKmh: number,
 }
 
 local CORNERS: { CornerId } = { "FL", "FR", "RL", "RR" }
@@ -106,17 +109,18 @@ local function stepUnoccupiedEquilibrium(entry: PhysicsBusEntry, dt: number)
 	local cRear = suspCfg.DampingRatio * 2 * math.sqrt(kRear * (fRear / g))
 
 	local upVec = root.CFrame.UpVector
-	local maxRayDist = suspCfg.FreeSpringLengthStuds + wheelR
+	local kneelDropStuds = BusConfig.Kneel.DropStuds
 	local brakeGain = math.min(chassisCfg.StaticHoldDamping, 0.75 / dt)
 
 	for _, corner in ipairs(CORNERS) do
 		local rig = entry.Chassis.Wheels[corner]
 		local hubPos = rig.HubAttachment.WorldPosition
 		local castOrigin = hubPos + upVec * suspCfg.CastOriginUpOffsetStuds
-		local result = Workspace:Raycast(castOrigin, -upVec * maxRayDist, entry.RaycastParams)
+		local freeLen = suspCfg.FreeSpringLengthStuds - (if rig.IsRight then kneelDropStuds * entry.KneelAlpha else 0)
+		local result = Workspace:Raycast(castOrigin, -upVec * (freeLen + wheelR), entry.RaycastParams)
 		if result then
 			local springLen = result.Distance - wheelR
-			local comp = math.max(0, suspCfg.FreeSpringLengthStuds - springLen)
+			local comp = math.max(0, freeLen - springLen)
 			local hubVel = root:GetVelocityAtPosition(hubPos)
 			local vUp = hubVel:Dot(upVec)
 			local k = if rig.IsFront then kFront else kRear
@@ -203,6 +207,7 @@ local function onSeatOccupantChanged(entry: PhysicsBusEntry)
 		setNetworkOwnerSafe(entry.Chassis.Root, newDriver)
 	else
 		-- Clear service brake flag and take server ownership; anchor immediately if stopped
+		entry.ReportedSpeedKmh = 0
 		BusStateController.SetDriveTelemetry(entry.BusId, false, nil, nil)
 		setNetworkOwnerSafe(entry.Chassis.Root, nil)
 		if entry.Chassis.Root.AssemblyLinearVelocity.Magnitude < UNOCCUPIED_ANCHOR_SPEED_SPS then
@@ -222,25 +227,12 @@ local function handleDriveInput(player: Player, busId: unknown, payload: unknown
 
 	local data = payload :: { [string]: any }
 	local braking = data.Braking == true
-	local throttle = if typeof(data.Throttle) == "number" then math.clamp(data.Throttle, 0, 1) else 0
 	local airBar = if typeof(data.AirPressureBar) == "number"
 		then math.clamp(data.AirPressureBar, 0, BusConfig.AirBrakes.MaxPressureBar)
 		else nil
 	local airLow = if typeof(data.AirPressureLow) == "boolean" then data.AirPressureLow else nil
-
-	-- Auto-relevel curbside kneeling when driver applies throttle to move
-	if throttle > 0.08 then
-		local state = BusStateController.GetState(busId)
-		if
-			state
-			and state.KneelActive
-			and not state.ParkingBrakeOn
-			and not state.FrontDoorOpen
-			and not state.MiddleDoorOpen
-			and state.Gear ~= "N"
-		then
-			BusStateController.SetKneelActive(busId, false)
-		end
+	if typeof(data.SpeedKmh) == "number" and data.SpeedKmh == data.SpeedKmh then
+		entry.ReportedSpeedKmh = math.max(0, data.SpeedKmh)
 	end
 
 	BusStateController.SetDriveTelemetry(busId, braking, airBar, airLow)
@@ -261,6 +253,9 @@ function BusPhysicsServer.RegisterBus(chassis: ChassisHandle, visualHandle: Gray
 		SavedMassless = {},
 		SeatedDescendantConn = nil,
 		RaycastParams = params,
+		KneelAlpha = 0,
+		KneelState = "Level",
+		ReportedSpeedKmh = 0,
 	}
 	entries[chassis.BusId] = entry
 
@@ -284,7 +279,7 @@ function BusPhysicsServer.Start()
 	local driveInputEvent = Remotes.GetEvent("BusDriveInput")
 	driveInputEvent.OnServerEvent:Connect(handleDriveInput)
 
-	local suspCfg = BusConfig.Suspension
+	local kneelCfg = BusConfig.Kneel
 	local maxDt = BusConfig.Chassis.MaxPhysicsStepDt
 
 	RunService.PreSimulation:Connect(function(rawDt: number)
@@ -296,16 +291,23 @@ function BusPhysicsServer.Start()
 		end
 	end)
 
-	RunService.Heartbeat:Connect(function()
+	RunService.Heartbeat:Connect(function(rawDt: number)
+		local dt = math.min(math.max(rawDt, 1 / 240), 0.1)
+		local kneelRate = 1 / math.max(kneelCfg.KneelDuration, 0.2)
+		local raiseRate = 1 / math.max(kneelCfg.RaiseDuration, 0.2)
+
 		for _, entry in pairs(entries) do
 			local state = BusStateController.GetState(entry.BusId)
 			if not state then
 				continue
 			end
 
-			-- Auto-cancel kneel if the bus starts moving above kneel speed threshold
-			local speedKmh = GameConfig.StudsPerSecToKmh(entry.Chassis.Root.AssemblyLinearVelocity.Magnitude)
-			if state.KneelActive and speedKmh > suspCfg.KneelMaxSpeedKmh then
+			-- Safety interlock: auto-unkneel smoothly if bus drives above AutoUnkneelSpeedKmh (6 km/h)
+			local serverSpeedKmh = GameConfig.StudsPerSecToKmh(entry.Chassis.Root.AssemblyLinearVelocity.Magnitude)
+			local effectiveSpeedKmh = if entry.CurrentDriver ~= nil
+				then math.max(serverSpeedKmh, entry.ReportedSpeedKmh)
+				else serverSpeedKmh
+			if state.KneelActive and effectiveSpeedKmh > kneelCfg.AutoUnkneelSpeedKmh then
 				BusStateController.SetKneelActive(entry.BusId, false)
 				state = BusStateController.GetState(entry.BusId)
 				if not state then
@@ -313,12 +315,47 @@ function BusPhysicsServer.Start()
 				end
 			end
 
-			-- Sync authoritative attributes onto Model so owning client stays in exact lockstep
+			-- Advance authoritative ECAS KneelAlpha & KneelState
+			local targetKneel = state.KneelActive
+			local nextAlpha = if targetKneel
+				then math.min(1, entry.KneelAlpha + kneelRate * dt)
+				else math.max(0, entry.KneelAlpha - raiseRate * dt)
+			if targetKneel and nextAlpha >= 1 - 1e-4 then
+				nextAlpha = 1
+			elseif (not targetKneel) and nextAlpha <= 1e-4 then
+				nextAlpha = 0
+			end
+			entry.KneelAlpha = nextAlpha
+
+			local nextState: BusConfig.KneelStateId = if targetKneel
+				then (if nextAlpha >= 1 - 1e-4 then "Kneeled" else "Kneeling")
+				else (if nextAlpha <= 1e-4 then "Level" else "Raising")
+			entry.KneelState = nextState
+
+			-- Sync authoritative attributes onto Model so clients & audio stay in exact lockstep
 			local model = entry.Chassis.Model
-			model:SetAttribute("TargetKneel", state.KneelActive)
-			model:SetAttribute("Gear", state.Gear)
-			model:SetAttribute("ParkingBrakeOn", state.ParkingBrakeOn)
-			model:SetAttribute("DoorInterlockActive", state.DoorInterlockActive)
+			if model:GetAttribute("KneelTarget") ~= targetKneel then
+				model:SetAttribute("KneelTarget", targetKneel)
+				model:SetAttribute("TargetKneel", targetKneel)
+			end
+			if model:GetAttribute("KneelState") ~= nextState then
+				model:SetAttribute("KneelState", nextState)
+			end
+			local prevAttrAlpha = model:GetAttribute("KneelAlpha")
+			if typeof(prevAttrAlpha) ~= "number" or math.abs(prevAttrAlpha - nextAlpha) > 0.004 or nextAlpha == 0 or nextAlpha == 1 then
+				if prevAttrAlpha ~= nextAlpha then
+					model:SetAttribute("KneelAlpha", nextAlpha)
+				end
+			end
+			if model:GetAttribute("Gear") ~= state.Gear then
+				model:SetAttribute("Gear", state.Gear)
+			end
+			if model:GetAttribute("ParkingBrakeOn") ~= state.ParkingBrakeOn then
+				model:SetAttribute("ParkingBrakeOn", state.ParkingBrakeOn)
+			end
+			if model:GetAttribute("DoorInterlockActive") ~= state.DoorInterlockActive then
+				model:SetAttribute("DoorInterlockActive", state.DoorInterlockActive)
+			end
 		end
 	end)
 end

@@ -34,6 +34,8 @@ export type TelemetryData = {
 	ParkingBrakeOn: boolean,
 	DoorInterlockActive: boolean,
 	KneelActive: boolean,
+	KneelAlpha: number,
+	KneelState: BusConfig.KneelStateId,
 	AirPressureBar: number,
 	AirPressureLow: boolean,
 	EmergencyAirLock: boolean,
@@ -65,6 +67,7 @@ type CornerRuntime = {
 	Grounded: boolean,
 	WasGrounded: boolean,
 	SpringLen: number,
+	PrevSpringLen: number,
 	Deflection: number,
 	PrevCompression: number,
 	NormalForce: number,
@@ -112,6 +115,7 @@ local filterRefreshAccum = 0
 local latestState: BusStateSnapshot? = nil
 
 local kneelAlpha = 0
+local kneelState: BusConfig.KneelStateId = "Level"
 local airPressureBar = BusConfig.AirBrakes.InitialPressureBar
 local emergencyAirLock = false
 local wasBraking = false
@@ -130,6 +134,7 @@ for _, corner in ipairs(CORNERS) do
 		Grounded = false,
 		WasGrounded = false,
 		SpringLen = BusConfig.Suspension.RestSpringLengthStuds,
+		PrevSpringLen = BusConfig.Suspension.RestSpringLengthStuds,
 		Deflection = 0,
 		PrevCompression = 0,
 		NormalForce = 0,
@@ -290,14 +295,25 @@ local function readDriverInputs(): (number, boolean, number, number, number)
 	return throttle, kbBrakePressed, gpBrake, kbSteer, gpSteer
 end
 
-local function stepAirPressure(brakePressure: number, isServiceBraking: boolean, dt: number)
+local function stepAirPressure(
+	brakePressure: number,
+	isServiceBraking: boolean,
+	isKneelRaising: boolean,
+	raiseDeltaAlpha: number,
+	dt: number
+)
 	local airCfg = BusConfig.AirBrakes
+	local kneelCfg = BusConfig.Kneel
 	if isServiceBraking and not wasBraking then
 		airPressureBar = math.max(0, airPressureBar - airCfg.ServiceBrakeDrainPerPressBar * brakePressure)
 	end
 	if isServiceBraking then
 		airPressureBar = math.max(0, airPressureBar - airCfg.ServiceBrakeDrainPerSecBar * brakePressure * dt)
-	elseif airPressureBar < airCfg.NormalTargetBar then
+	end
+	if isKneelRaising and raiseDeltaAlpha > 0 then
+		airPressureBar = math.max(0, airPressureBar - kneelCfg.AirPressureCostBar * raiseDeltaAlpha)
+	end
+	if not isServiceBraking and not isKneelRaising and airPressureBar < airCfg.NormalTargetBar then
 		airPressureBar = math.min(airCfg.NormalTargetBar, airPressureBar + airCfg.CompressorFillRateBarPerSec * dt)
 	end
 	wasBraking = isServiceBraking
@@ -333,7 +349,8 @@ local function stepPreSimulation(rawDt: number)
 	local gearId: string = if latestState then latestState.Gear else (bus:GetAttribute("Gear") :: string? or "N")
 	local parkingBrakeOn: boolean = if latestState then latestState.ParkingBrakeOn else (bus:GetAttribute("ParkingBrakeOn") == true)
 	local doorInterlock: boolean = if latestState then (latestState.FrontDoorOpen or latestState.MiddleDoorOpen) else (bus:GetAttribute("DoorInterlockActive") == true)
-	local kneelActive: boolean = if latestState then latestState.KneelActive else (bus:GetAttribute("TargetKneel") == true)
+	local kneelCfg = BusConfig.Kneel
+	local kneelTarget: boolean = if latestState then latestState.KneelActive else (bus:GetAttribute("KneelTarget") == true)
 
 	local rootCF = root.CFrame
 	local upVec = rootCF.UpVector
@@ -342,9 +359,32 @@ local function stepPreSimulation(rawDt: number)
 	local forwardSpeedKmh = speedMps * 3.6
 	currentSpeedKmh = math.abs(forwardSpeedKmh)
 
+	-- Mirror safety interlock immediately on client while server confirms auto-unkneel above 6 km/h
+	if kneelTarget and currentSpeedKmh > kneelCfg.AutoUnkneelSpeedKmh then
+		kneelTarget = false
+	end
+
+	local prevKneelAlpha = kneelAlpha
+	if kneelTarget then
+		kneelAlpha = math.min(1, kneelAlpha + dt / math.max(kneelCfg.KneelDuration, 0.2))
+		if kneelAlpha >= 1 - 1e-4 then
+			kneelAlpha = 1
+		end
+	else
+		kneelAlpha = math.max(0, kneelAlpha - dt / math.max(kneelCfg.RaiseDuration, 0.2))
+		if kneelAlpha <= 1e-4 then
+			kneelAlpha = 0
+		end
+	end
+
+	kneelState = if kneelTarget
+		then (if kneelAlpha >= 1 - 1e-4 then "Kneeled" else "Kneeling")
+		else (if kneelAlpha <= 1e-4 then "Level" else "Raising")
+	local raiseDeltaAlpha = math.max(0, prevKneelAlpha - kneelAlpha)
+
 	local brakePressure = BusDrivetrainSim.StepBrakePressure(drivetrainState, kbBrakePressed, analogBrakeInput, dt)
 	local isServiceBraking = brakePressure > airCfg.BrakeLampThreshold
-	stepAirPressure(brakePressure, isServiceBraking, dt)
+	stepAirPressure(brakePressure, isServiceBraking, kneelState == "Raising", raiseDeltaAlpha, dt)
 
 	BusSteeringSim.Step(steeringState, {
 		Dt = dt,
@@ -354,13 +394,11 @@ local function stepPreSimulation(rawDt: number)
 	})
 	runtime.FL.SteerRad, runtime.FR.SteerRad, runtime.RL.SteerRad, runtime.RR.SteerRad = steeringState.SteerFLRad, steeringState.SteerFRRad, 0, 0
 
-	local kneelStep = dt / math.max(suspCfg.KneelTransitionSeconds, 0.2)
-	kneelAlpha = if kneelActive then math.min(1, kneelAlpha + kneelStep) else math.max(0, kneelAlpha - kneelStep)
-
 	-- Pass 1: 4-wheel downward raycasts & true bump-coupled compression-velocity air-ride damping
 	local wheelR = dims.WheelRadiusStuds
 	local castUp, minLen, restLen = suspCfg.CastOriginUpOffsetStuds, suspCfg.MinSpringLengthStuds, suspCfg.RestSpringLengthStuds
 	local maxDroop, droopTaperFrac, maxCompVel = suspCfg.MaxDroopTravelStuds, suspCfg.DroopTaperFrac, suspCfg.MaxCompressionVelocityStudsPerSec
+	local kneelDropStuds = kneelCfg.DropStuds
 	local params = raycastParams :: RaycastParams
 	local peakCompVel = 0
 
@@ -373,7 +411,7 @@ local function stepPreSimulation(rawDt: number)
 
 		local hubPos = rig.HubAttachment.WorldPosition
 		rt.HubWorldPos = hubPos
-		local targetRestLen = restLen - (if rig.IsRight then suspCfg.KneelDropStuds * kneelAlpha else 0)
+		local targetRestLen = restLen - (if rig.IsRight then kneelDropStuds * kneelAlpha else 0)
 		local effectiveFreeLen = targetRestLen + maxDroop
 		local result = Workspace:Raycast(hubPos + upVec * castUp, -upVec * (effectiveFreeLen + wheelR), params)
 
@@ -385,15 +423,15 @@ local function stepPreSimulation(rawDt: number)
 			local compression = targetRestLen - springLen
 			rt.SpringLen, rt.Deflection, rt.VertOffset = clampedLen, compression, restLen - clampedLen
 
-			-- True wheel compression velocity (+ = compressing over bump, - = rebounding)
+			-- True physical damper velocity (-d(springLen)/dt) so ECAS rest-length shifts never inject artificial step impulses
 			local rawCompVel = if rt.WasGrounded
-				then (compression - rt.PrevCompression) / dt
+				then -(springLen - rt.PrevSpringLen) / dt
 				else -root:GetVelocityAtPosition(hubPos):Dot(upVec)
 			local compVel = math.clamp(rawCompVel, -maxCompVel, maxCompVel)
 			if compVel > peakCompVel then
 				peakCompVel = compVel
 			end
-			rt.PrevCompression, rt.WasGrounded = compression, true
+			rt.PrevSpringLen, rt.PrevCompression, rt.WasGrounded = springLen, compression, true
 
 			local k = if rig.IsFront then cal.StiffnessFront else cal.StiffnessRear
 			local staticF = if rig.IsFront then cal.StaticFrontForce else cal.StaticRearForce
@@ -419,7 +457,7 @@ local function stepPreSimulation(rawDt: number)
 			rt.NormalForce = math.clamp(fSpring + c * compVel + fBump, 0, staticF * suspCfg.MaxWheelForceMultiplier)
 		else
 			rt.Grounded, rt.WasGrounded, rt.GroundNormal = false, false, upVec
-			rt.SpringLen, rt.Deflection, rt.PrevCompression = effectiveFreeLen, -maxDroop, -maxDroop
+			rt.SpringLen, rt.PrevSpringLen, rt.Deflection, rt.PrevCompression = effectiveFreeLen, effectiveFreeLen, -maxDroop, -maxDroop
 			rt.NormalForce, rt.VertOffset = 0, restLen - effectiveFreeLen
 		end
 	end
@@ -641,6 +679,8 @@ function ChassisDriveController.GetTelemetry(): TelemetryData
 		ParkingBrakeOn = if latestState then latestState.ParkingBrakeOn else true,
 		DoorInterlockActive = if latestState then (latestState.FrontDoorOpen or latestState.MiddleDoorOpen) else false,
 		KneelActive = if latestState then latestState.KneelActive else false,
+		KneelAlpha = kneelAlpha,
+		KneelState = kneelState,
 		AirPressureBar = airPressureBar,
 		AirPressureLow = airPressureBar < BusConfig.AirBrakes.LowPressureWarningBar,
 		EmergencyAirLock = emergencyAirLock,
@@ -677,6 +717,18 @@ function ChassisDriveController.OnSeatedChanged(seated: boolean, bus: Model?)
 	rebuildRaycastParams(bus)
 	for _, corner in ipairs(CORNERS) do
 		runtime[corner].WasGrounded, runtime[corner].PrevCompression = false, 0
+		runtime[corner].PrevSpringLen = BusConfig.Suspension.RestSpringLengthStuds
+	end
+
+	if seated and bus then
+		local attrAlpha = bus:GetAttribute("KneelAlpha")
+		kneelAlpha = if typeof(attrAlpha) == "number" then math.clamp(attrAlpha, 0, 1) else 0
+		local attrState = bus:GetAttribute("KneelState")
+		if attrState == "Level" or attrState == "Kneeling" or attrState == "Kneeled" or attrState == "Raising" then
+			kneelState = attrState
+		else
+			kneelState = "Level"
+		end
 	end
 
 	if seated and activeBusId then
