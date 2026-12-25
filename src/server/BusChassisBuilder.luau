@@ -263,6 +263,16 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	makeAttachment("CockpitMount", chassisRoot, Vector3.zero)
 	makeAttachment("DoorsMount", chassisRoot, Vector3.zero)
 
+	-- 3D spatial audio anchors on ChassisRoot (rear-left engine bay, mid-cabin, axle center, doors, cockpit)
+	local frontZAudio = -halfL + dims.FrontOverhangStuds
+	local rearZAudio = frontZAudio + dims.WheelbaseStuds
+	makeAttachment("EngineAudioAnchor", chassisRoot, Vector3.new(-m2s(0.65), m2s(0.55), halfL - m2s(1.60)))
+	makeAttachment("CabinAudioAnchor", chassisRoot, Vector3.new(0, m2s(2.15), -m2s(0.40)))
+	makeAttachment("BrakeAudioAnchor", chassisRoot, Vector3.new(0, -m2s(0.05), (frontZAudio + rearZAudio) * 0.5))
+	makeAttachment("FrontDoorAudioAnchor", chassisRoot, Vector3.new(halfW - m2s(0.18), m2s(2.15), -halfL + m2s(1.22)))
+	makeAttachment("MidDoorAudioAnchor", chassisRoot, Vector3.new(halfW - m2s(0.18), m2s(2.15), m2s(0.15)))
+	makeAttachment("CockpitAudioAnchor", chassisRoot, Vector3.new(-m2s(0.60), m2s(0.85), -halfL + m2s(0.85)))
+
 	-- Clean low-friction UnderbodyCollider positioned well above the axle contact plane (~2.0 studs)
 	-- with beveled front/rear overhang clearance so it never scrapes entering or cresting the 6.5% overpass
 	local colliderWidth = W - m2s(0.40)

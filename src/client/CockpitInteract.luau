@@ -9,7 +9,6 @@
 ]]
 
 local CollectionService = game:GetService("CollectionService")
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -296,8 +295,7 @@ local function updateHoverRaycast()
 	end
 
 	local mousePos = UserInputService:GetMouseLocation()
-	local guiInset = GuiService:GetGuiInset()
-	local unitRay = camera:ViewportPointToRay(mousePos.X - guiInset.X, mousePos.Y - guiInset.Y)
+	local unitRay = camera:ViewportPointToRay(mousePos.X, mousePos.Y)
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include

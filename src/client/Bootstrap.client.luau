@@ -22,6 +22,7 @@ local CockpitInteract = require(script.Parent:WaitForChild("CockpitInteract"))
 local MirrorOverlay = require(script.Parent:WaitForChild("MirrorOverlay"))
 local SeatAdjustHud = require(script.Parent:WaitForChild("SeatAdjustHud"))
 local TelemetryHud = require(script.Parent:WaitForChild("TelemetryHud"))
+local BusAudioController = require(script.Parent:WaitForChild("BusAudioController"))
 
 local events, functions = Remotes.InitClient(15)
 
@@ -53,6 +54,7 @@ BusInputRouter.OnSeatedChanged(function(seated: boolean, bus: Model?, seat: Base
 	MirrorOverlay.OnSeatedChanged(seated, bus)
 	SeatAdjustHud.OnSeatedChanged(seated)
 	TelemetryHud.OnSeatedChanged(seated)
+	BusAudioController.OnSeatedChanged(seated, bus)
 end)
 
 CameraController.OnModeChanged(function(mode: BusConfig.CameraModeId)
@@ -60,6 +62,7 @@ CameraController.OnModeChanged(function(mode: BusConfig.CameraModeId)
 	CockpitInteract.SetCameraMode(mode)
 	MirrorOverlay.SetCameraMode(mode)
 	SeatAdjustHud.SetCameraMode(mode)
+	BusAudioController.SetCameraMode(mode)
 end)
 
 MirrorOverlay.OnModeChanged(function(mode: BusConfig.MirrorModeId)
@@ -73,6 +76,7 @@ MirrorOverlay.Start()
 CockpitInteract.Start()
 SeatAdjustHud.Start()
 TelemetryHud.Start()
+BusAudioController.Start()
 BusInputRouter.Start()
 
 print(`[AmmanBRT] Client bootstrap ready ({BusConfig.Branding.Strings.ServiceNameEn} | Route {RouteConfig.Route99.RouteNumber})`)

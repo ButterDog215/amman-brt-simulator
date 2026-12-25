@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: M1.6 — Progressive Keyboard Air-Braking, Analog Controller Support & ETS2-Style Driver Seat Adjustment (`backup/M1.6-20261225`).
+Completed: M1.7 — Fix Cockpit Click Offset & Upright Labels + Multi-Layer 3D Spatial Otokar Kent C Audio Engine (`backup/M1.7-20261225`).
 Next: M2 — Blender 4-Module Otokar Kent C Art Meshes / Route 99 Chunk 1 (per roadmap).

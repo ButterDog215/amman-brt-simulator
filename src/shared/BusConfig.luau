@@ -71,6 +71,16 @@ export type KeybindEntry = {
 	HoldToActivate: boolean,
 }
 
+export type AudioCueSpec = {
+	SoundId: string,
+	BaseVolume: number,
+	PitchMin: number,
+	PitchMax: number,
+	RollOffMaxDistance: number,
+	RollOffMinDistance: number,
+	Looped: boolean,
+}
+
 -- Real-world Otokar Kent C 12m measurements (meters) and derived stud values (1 stud = 0.28m)
 local LENGTH_M = 12.00 -- 42.86 studs
 local WIDTH_M = 2.55 -- 9.11 studs
@@ -675,6 +685,56 @@ local BusConfig = {
 				MoveSpeedStudsPerSec = m2s(12.0),
 				FastMoveMultiplier = 2.5,
 				SlowMoveMultiplier = 0.35,
+			}),
+		}),
+	}),
+
+	-- Swap-ready 3D spatial Otokar Kent C audio slots (paste uploaded rbxassetid:// IDs with zero code edits)
+	Audio = table.freeze({
+		ExteriorSoundGroupName = "AmmanBrtExteriorGroup",
+		Cues = table.freeze({
+			-- CabinAudioAnchor: deep low-frequency idle vibration hum (strongest 650-850 RPM)
+			CabinIdleHum = table.freeze({ SoundId = "", BaseVolume = 0.42, PitchMin = 0.90, PitchMax = 1.18, RollOffMaxDistance = 28, RollOffMinDistance = 4, Looped = true }) :: AudioCueSpec,
+			-- EngineAudioAnchor: rear-left diesel idle/load loops, turbo spool & ZF retarder/gear whine
+			EngineIdle = table.freeze({ SoundId = "", BaseVolume = 0.58, PitchMin = 0.88, PitchMax = 1.35, RollOffMaxDistance = 140, RollOffMinDistance = 12, Looped = true }) :: AudioCueSpec,
+			EngineLoad = table.freeze({ SoundId = "", BaseVolume = 0.72, PitchMin = 0.78, PitchMax = 1.55, RollOffMaxDistance = 175, RollOffMinDistance = 14, Looped = true }) :: AudioCueSpec,
+			TurboSpool = table.freeze({ SoundId = "", BaseVolume = 0.28, PitchMin = 0.85, PitchMax = 1.48, RollOffMaxDistance = 95, RollOffMinDistance = 10, Looped = true }) :: AudioCueSpec,
+			TransWhine = table.freeze({ SoundId = "", BaseVolume = 0.24, PitchMin = 0.72, PitchMax = 1.60, RollOffMaxDistance = 85, RollOffMinDistance = 8, Looped = true }) :: AudioCueSpec,
+			-- CabinAudioAnchor: suspension-triggered metallic stanchion/panel clank one-shots
+			CabinClank = table.freeze({ SoundId = "", BaseVolume = 0.48, PitchMin = 0.92, PitchMax = 1.08, RollOffMaxDistance = 32, RollOffMinDistance = 5, Looped = false }) :: AudioCueSpec,
+			-- BrakeAudioAnchor: pneumatic air-brake exhaust, parking brake valve hiss & kneel air dump
+			AirBrakeExhaust = table.freeze({ SoundId = "", BaseVolume = 0.65, PitchMin = 0.94, PitchMax = 1.06, RollOffMaxDistance = 90, RollOffMinDistance = 10, Looped = false }) :: AudioCueSpec,
+			ParkingBrakeHiss = table.freeze({ SoundId = "", BaseVolume = 0.58, PitchMin = 0.96, PitchMax = 1.04, RollOffMaxDistance = 75, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
+			KneelAirDump = table.freeze({ SoundId = "", BaseVolume = 0.55, PitchMin = 0.95, PitchMax = 1.05, RollOffMaxDistance = 75, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
+			-- FrontDoorAudioAnchor / MidDoorAudioAnchor: pneumatic door hiss/clunk + optional closing beep
+			DoorPneumatic = table.freeze({ SoundId = "", BaseVolume = 0.56, PitchMin = 0.96, PitchMax = 1.04, RollOffMaxDistance = 65, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
+			DoorWarningBeep = table.freeze({ SoundId = "", BaseVolume = 0.36, PitchMin = 1.00, PitchMax = 1.00, RollOffMaxDistance = 55, RollOffMinDistance = 6, Looped = false }) :: AudioCueSpec,
+			-- CockpitAudioAnchor: tactile switch click & server-clock-synced blinker relay tick-tock
+			SwitchClick = table.freeze({ SoundId = "", BaseVolume = 0.44, PitchMin = 0.96, PitchMax = 1.06, RollOffMaxDistance = 16, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
+			BlinkerTick = table.freeze({ SoundId = "", BaseVolume = 0.32, PitchMin = 1.00, PitchMax = 1.02, RollOffMaxDistance = 18, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
+			BlinkerTock = table.freeze({ SoundId = "", BaseVolume = 0.28, PitchMin = 0.90, PitchMax = 0.92, RollOffMaxDistance = 18, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
+		}),
+		Mix = table.freeze({
+			CabinHumPeakRpm = 760,
+			CabinHumFadeEndRpm = 1450,
+			CabinHumFadeSpeedKmh = 28,
+			CabinHumExteriorScale = 0.20,
+			EngineCrossfadeStartRpm = 900,
+			EngineCrossfadeEndRpm = 1750,
+			ShiftDipDepth = 0.22,
+			BumpClankThreshold = 3.2,
+			BumpClankMaxImpulse = 14.0,
+			BumpClankCooldownSec = 0.28,
+			AirBrakeReleaseMinPeak = 0.35,
+			AirBrakeReleaseThreshold = 0.14,
+			AirBrakeCooldownSec = 0.45,
+			SwitchClickCooldownSec = 0.06,
+			CockpitExteriorScale = 0.18,
+			AcousticsSmoothRate = 8.0,
+			Acoustics = table.freeze({
+				InteriorClosed = table.freeze({ LowGain = 2.0, MidGain = -4.5, HighGain = -13.0, GroupVolume = 0.72 }),
+				InteriorDoorOpen = table.freeze({ LowGain = 1.5, MidGain = -2.0, HighGain = -6.5, GroupVolume = 0.86 }),
+				Exterior = table.freeze({ LowGain = 0.0, MidGain = 0.0, HighGain = 0.0, GroupVolume = 1.00 }),
 			}),
 		}),
 	}),

@@ -150,10 +150,14 @@ local function createSwitchButton(
 	weldHost: BasePart,
 	parent: Instance
 ): Part
+	-- Rotate switch part +90 deg around local Y (swapping X/Z dimensions) so Top SurfaceGui
+	-- reads cleanly left-to-right from DriverPOV with native aspect ratio and identical footprint
+	local orientedSize = Vector3.new(size.Z, size.Y, size.X)
+	local orientedCF = localCF * CFrame.Angles(0, math.rad(90), 0)
 	local btn = makeWeldedPart(
 		`Switch_{actionId}`,
-		size,
-		localCF,
+		orientedSize,
+		orientedCF,
 		groundCF,
 		weldHost,
 		COLOR_SWITCH_OFF,

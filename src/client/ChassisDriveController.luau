@@ -40,6 +40,18 @@ export type TelemetryData = {
 	Braking: boolean,
 }
 
+export type AudioTelemetry = {
+	Rpm: number,
+	ThrottleLoad: number,
+	SpeedKmh: number,
+	BrakePressure: number,
+	ShiftPulse: number,
+	BumpImpulse: number,
+	AutoGear: number,
+	Gear: string,
+	IsSeated: boolean,
+}
+
 type CornerRig = {
 	Corner: CornerId,
 	IsFront: boolean,
@@ -105,6 +117,7 @@ local emergencyAirLock = false
 local wasBraking = false
 local currentBraking = false
 local currentSpeedKmh = 0
+local audioBumpImpulse = 0
 local arrowKeysSuppressed = false
 local drivetrainState = BusDrivetrainSim.CreateState()
 local steeringState = BusSteeringSim.CreateState()
@@ -349,6 +362,7 @@ local function stepPreSimulation(rawDt: number)
 	local castUp, minLen, restLen = suspCfg.CastOriginUpOffsetStuds, suspCfg.MinSpringLengthStuds, suspCfg.RestSpringLengthStuds
 	local maxDroop, droopTaperFrac, maxCompVel = suspCfg.MaxDroopTravelStuds, suspCfg.DroopTaperFrac, suspCfg.MaxCompressionVelocityStudsPerSec
 	local params = raycastParams :: RaycastParams
+	local peakCompVel = 0
 
 	for _, corner in ipairs(CORNERS) do
 		local rig, rt = cornerRigs[corner], runtime[corner]
@@ -376,6 +390,9 @@ local function stepPreSimulation(rawDt: number)
 				then (compression - rt.PrevCompression) / dt
 				else -root:GetVelocityAtPosition(hubPos):Dot(upVec)
 			local compVel = math.clamp(rawCompVel, -maxCompVel, maxCompVel)
+			if compVel > peakCompVel then
+				peakCompVel = compVel
+			end
 			rt.PrevCompression, rt.WasGrounded = compression, true
 
 			local k = if rig.IsFront then cal.StiffnessFront else cal.StiffnessRear
@@ -408,6 +425,7 @@ local function stepPreSimulation(rawDt: number)
 	end
 
 	-- Pass 2: Per-axle anti-roll bar stabilization (composed M1.4 cornering, never fights kneeling)
+	audioBumpImpulse = math.max(audioBumpImpulse * math.exp(-12 * dt), peakCompVel)
 	if runtime.FL.Grounded and runtime.FR.Grounded then
 		local arbF = cal.ArbFront * (runtime.FR.Deflection - runtime.FL.Deflection)
 		runtime.FR.NormalForce = math.max(0, runtime.FR.NormalForce + arbF)
@@ -629,6 +647,23 @@ function ChassisDriveController.GetTelemetry(): TelemetryData
 	}
 end
 
+function ChassisDriveController.GetAudioTelemetry(): AudioTelemetry
+	local shiftPulse = if drivetrainState.ShiftBlendDuration > 1e-4
+		then math.clamp(drivetrainState.ShiftBlendRemaining / drivetrainState.ShiftBlendDuration, 0, 1)
+		else 0
+	return {
+		Rpm = drivetrainState.SimulatedRpm,
+		ThrottleLoad = drivetrainState.ThrottleSpool,
+		SpeedKmh = currentSpeedKmh,
+		BrakePressure = drivetrainState.BrakePressure,
+		ShiftPulse = shiftPulse,
+		BumpImpulse = audioBumpImpulse,
+		AutoGear = drivetrainState.AutoGear,
+		Gear = if latestState then latestState.Gear else "N",
+		IsSeated = isSeated,
+	}
+end
+
 function ChassisDriveController.OnSeatedChanged(seated: boolean, bus: Model?)
 	if not seated then
 		zeroAllWheelForces()
@@ -657,6 +692,7 @@ function ChassisDriveController.OnSeatedChanged(seated: boolean, bus: Model?)
 		end)
 	else
 		currentBraking, wasBraking = false, false
+		audioBumpImpulse = 0
 		BusSteeringSim.ResetState(steeringState)
 		BusDrivetrainSim.ResetState(drivetrainState)
 	end
