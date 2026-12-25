@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: M0.2 — Test Pad Polish, 1:1 Kent C Graybox Test Bus, 3-Mode Camera, MSFS Cockpit Clicking & 30 FPS Mirror Overlays (`backup/M0.2-20261225`).
-Next: M1 — Custom Constraint Chassis, Air-Ride Suspension, Pneumatic Air Brakes & `1 2 3 D N R` Driving Physics.
+Completed: M1 — Drivable 1:1 Otokar Kent C Physics Chassis, Ackermann Steering & Wheel Tilt, Air-Ride Suspension & Bundled M0.2 Fixes (`backup/M1-20261225`).
+Next: M2 — Blender 4-Module Otokar Kent C Art Meshes / Route 99 Chunk 1 (per roadmap).

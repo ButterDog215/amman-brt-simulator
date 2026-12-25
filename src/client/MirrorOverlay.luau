@@ -96,8 +96,14 @@ local function populateStaticEnvironment(worldModel: WorldModel)
 		return
 	end
 
-	-- Clone key Proving Ground landmarks (asphalt, red lane, station curb/canopy, overpass)
-	local targetFolders = { "DrivingYard", "MockBrtStation", "GradeTestOverpass_6_5_Percent" }
+	-- Clone key Proving Ground landmarks (asphalt, red lane, station curb/canopy, overpass, turning circle)
+	local targetFolders = {
+		"DrivingYard",
+		"MockBrtStation",
+		"GradeTestOverpass_6_5_Percent",
+		"TurningRadiusCircle_12m",
+		"SuspensionRippleStrip",
+	}
 	for _, folderName in ipairs(targetFolders) do
 		local srcFolder = provingGround:FindFirstChild(folderName)
 		if srcFolder then
@@ -130,7 +136,7 @@ local function populateBusFlankProxy(rig: MirrorRig, bus: Model?)
 	busFolder.Name = "BusFlankProxy"
 	busFolder.Parent = rig.WorldModel
 
-	local exterior = bus:FindFirstChild("ExteriorShell")
+	local exterior = bus:FindFirstChild("ExteriorMount") or bus:FindFirstChild("ExteriorShell")
 	if not exterior then
 		return
 	end
@@ -156,13 +162,13 @@ end
 local function createMirrorRig(
 	parent: ScreenGui,
 	name: string,
-	badgeText: string,
 	position: UDim2,
 	anchorPoint: Vector2,
 	fov: number
 ): MirrorRig
 	local cfg = BusConfig.Mirrors
 
+	-- ETS2-style tall vertical portrait rectangle with ultra-thin 1px border and zero chrome/badges
 	local container = Instance.new("Frame")
 	container.Name = name
 	container.AnchorPoint = anchorPoint
@@ -171,11 +177,11 @@ local function createMirrorRig(
 	container.Visible = false
 	UiTheme.StyleCard(container, {
 		BackgroundColor3 = UiTheme.Colors.CockpitCharcoal,
-		BackgroundTransparency = 0.04,
+		BackgroundTransparency = 0,
 		BorderColor3 = UiTheme.Colors.BorderSubtle,
-		CornerRadius = 8,
-		Padding = 4,
-		StrokeThickness = 1.5,
+		CornerRadius = 3,
+		Padding = 0,
+		StrokeThickness = 1,
 	})
 	container.Parent = parent
 
@@ -190,7 +196,7 @@ local function createMirrorRig(
 	viewport.Parent = container
 
 	local vpCorner = Instance.new("UICorner")
-	vpCorner.CornerRadius = UDim.new(0, 5)
+	vpCorner.CornerRadius = UDim.new(0, 2)
 	vpCorner.Parent = viewport
 
 	local worldModel = Instance.new("WorldModel")
@@ -202,30 +208,6 @@ local function createMirrorRig(
 	cam.FieldOfView = fov
 	cam.Parent = viewport
 	viewport.CurrentCamera = cam
-
-	-- Subtle L / R badge in top corner
-	local badge = Instance.new("TextLabel")
-	badge.Name = "SideBadge"
-	badge.AnchorPoint = Vector2.new(0, 0)
-	badge.Position = UDim2.fromOffset(6, 6)
-	badge.Size = UDim2.fromOffset(22, 20)
-	badge.BackgroundColor3 = UiTheme.Colors.CockpitCharcoal
-	badge.BackgroundTransparency = 0.15
-	badge.BorderSizePixel = 0
-	badge.Text = badgeText
-	badge.ZIndex = 5
-	UiTheme.ApplyTextStyle(badge, UiTheme.Typography.Keycap)
-	badge.TextColor3 = UiTheme.Colors.AmberLed
-	badge.Parent = container
-
-	local badgeCorner = Instance.new("UICorner")
-	badgeCorner.CornerRadius = UDim.new(0, 4)
-	badgeCorner.Parent = badge
-
-	local badgeStroke = Instance.new("UIStroke")
-	badgeStroke.Color = UiTheme.Colors.BrtCrimson
-	badgeStroke.Thickness = 1
-	badgeStroke.Parent = badge
 
 	populateStaticEnvironment(worldModel)
 
@@ -361,16 +343,14 @@ function MirrorOverlay.Start()
 	leftRig = createMirrorRig(
 		gui,
 		"LeftMirrorOverlay",
-		"L",
-		UDim2.new(0, 16, 0, 56),
+		UDim2.new(0, 14, 0, 52),
 		Vector2.new(0, 0),
 		BusConfig.Mirrors.LeftFov
 	)
 	rightRig = createMirrorRig(
 		gui,
 		"RightMirrorOverlay",
-		"R",
-		UDim2.new(1, -16, 0, 56),
+		UDim2.new(1, -14, 0, 52),
 		Vector2.new(1, 0),
 		BusConfig.Mirrors.RightFov
 	)

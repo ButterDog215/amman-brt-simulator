@@ -3,7 +3,7 @@
 	Bootstrap.client.luau
 	Sole client auto-run entry point for Amman BRT Simulator.
 	Resolves centralized Remotes and wires BusInputRouter, CameraController,
-	CockpitInteract, and MirrorOverlay cleanly.
+	ChassisDriveController, CockpitInteract, MirrorOverlay, and TelemetryHud cleanly.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,19 +17,22 @@ local RouteConfig = require(Shared:WaitForChild("RouteConfig"))
 local UiTheme = require(script.Parent:WaitForChild("UiTheme"))
 local BusInputRouter = require(script.Parent:WaitForChild("BusInputRouter"))
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
+local ChassisDriveController = require(script.Parent:WaitForChild("ChassisDriveController"))
 local CockpitInteract = require(script.Parent:WaitForChild("CockpitInteract"))
 local MirrorOverlay = require(script.Parent:WaitForChild("MirrorOverlay"))
+local TelemetryHud = require(script.Parent:WaitForChild("TelemetryHud"))
 
 local events, functions = Remotes.InitClient(15)
 
 assert(events.BusActionRequest ~= nil, "BusActionRequest remote missing")
+assert(events.BusDriveInput ~= nil, "BusDriveInput remote missing")
 assert(functions.GetBusState ~= nil, "GetBusState remote missing")
 assert(GameConfig.STUDS_PER_METER > 0, "GameConfig scale invalid")
 assert(#RouteConfig.Route99.Stops == 10, "Route 99 stop count mismatch")
 assert(UiTheme.Colors.BrtCrimson ~= nil, "UiTheme missing BrtCrimson")
 assert(BusConfig.ModelId == "OtokarKentC_12m", "BusConfig model mismatch")
 
--- Wire unified input router <-> camera, cockpit interaction & mirror overlays
+-- Wire unified input router <-> camera, chassis drive, cockpit interaction, mirrors & telemetry
 BusInputRouter.SetFreeCamCheck(CameraController.IsFreeCam)
 BusInputRouter.RegisterClientHandler("CycleCamera", CameraController.CycleMode)
 BusInputRouter.RegisterClientHandler("ToggleFreeCam", CameraController.ToggleFreeCam)
@@ -38,8 +41,10 @@ BusInputRouter.RegisterClientHandler("ToggleTooltips", CockpitInteract.ToggleToo
 
 BusInputRouter.OnSeatedChanged(function(seated: boolean, bus: Model?, seat: BasePart?)
 	CameraController.OnSeatedChanged(seated, bus, seat)
+	ChassisDriveController.OnSeatedChanged(seated, bus)
 	CockpitInteract.OnSeatedChanged(seated)
 	MirrorOverlay.OnSeatedChanged(seated, bus)
+	TelemetryHud.OnSeatedChanged(seated)
 end)
 
 CameraController.OnModeChanged(function(mode: BusConfig.CameraModeId)
@@ -54,8 +59,10 @@ end)
 
 -- Start client subsystems
 CameraController.Start()
+ChassisDriveController.Start()
 MirrorOverlay.Start()
 CockpitInteract.Start()
+TelemetryHud.Start()
 BusInputRouter.Start()
 
 print(`[AmmanBRT] Client bootstrap ready ({BusConfig.Branding.Strings.ServiceNameEn} | Route {RouteConfig.Route99.RouteNumber})`)

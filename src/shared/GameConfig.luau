@@ -20,6 +20,8 @@ export type CollisionGroupsConfig = {
 	Players: string,
 	Passengers: string,
 	BusInterior: string,
+	BusChassis: string,
+	BusWheels: string,
 }
 
 export type WorldConfig = {
@@ -61,11 +63,13 @@ local GameConfig = {
 		TargetEyeHeightMeters = 1.65,
 	}) :: AvatarConfig,
 
-	-- Collision groups preventing players and NPC passengers from body-blocking in the aisle.
+	-- Collision groups preventing players/passengers from body-blocking and physics wheels from snagging chassis
 	CollisionGroups = table.freeze({
 		Players = "Players",
 		Passengers = "Passengers",
 		BusInterior = "BusInterior",
+		BusChassis = "BusChassis",
+		BusWheels = "BusWheels",
 	}) :: CollisionGroupsConfig,
 }
 

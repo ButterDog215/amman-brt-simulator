@@ -32,6 +32,11 @@ export type BusStateSnapshot = {
 	KneelActive: boolean,
 	Gear: string,
 	BlinkPhase: boolean,
+	Braking: boolean,
+	ReverseLightsOn: boolean,
+	DoorInterlockActive: boolean,
+	AirPressureBar: number,
+	AirPressureLow: boolean,
 }
 
 export type RemoteEventsMap = {

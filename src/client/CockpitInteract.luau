@@ -69,8 +69,8 @@ local function updateStatusBarVisuals()
 			then `TIPS: ON [{tipKey}]`
 			else `TIPS: OFF [{tipKey}]`
 		tooltipToggleButton.TextColor3 = if tooltipsEnabled
-			then UiTheme.Colors.KentkartTeal
-			else UiTheme.Colors.TextSecondary
+			then UiTheme.Colors.TextDark
+			else UiTheme.Colors.FrostedMutedText
 	end
 end
 
@@ -90,20 +90,17 @@ local function buildUi()
 	gui.Parent = playerGui
 	screenGui = gui
 
-	-- Hover tooltip card
+	-- Hover tooltip card (frosted-white translucent surface, very thin border, crisp black text)
 	local tip = Instance.new("Frame")
 	tip.Name = "SwitchTooltip"
 	tip.Visible = false
 	tip.AutomaticSize = Enum.AutomaticSize.XY
-	tip.Size = UDim2.fromOffset(0, 32)
+	tip.Size = UDim2.fromOffset(0, 28)
 	tip.ZIndex = 20
-	UiTheme.StyleCard(tip, {
-		BackgroundColor3 = UiTheme.Colors.CockpitCharcoal,
-		BackgroundTransparency = 0.06,
-		BorderColor3 = UiTheme.Colors.AmberLed,
-		CornerRadius = 6,
-		Padding = 8,
-		StrokeThickness = 1.5,
+	UiTheme.StyleFrostedCard(tip, {
+		CornerRadius = 5,
+		Padding = 6,
+		StrokeThickness = 1,
 	})
 	tip.Parent = gui
 	tooltipFrame = tip
@@ -111,7 +108,7 @@ local function buildUi()
 	local tipLayout = Instance.new("UIListLayout")
 	tipLayout.FillDirection = Enum.FillDirection.Horizontal
 	tipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	tipLayout.Padding = UDim.new(0, 8)
+	tipLayout.Padding = UDim.new(0, 6)
 	tipLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	tipLayout.Parent = tip
 
@@ -119,23 +116,27 @@ local function buildUi()
 	titleLbl.Name = "ActionName"
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.AutomaticSize = Enum.AutomaticSize.XY
-	titleLbl.Size = UDim2.fromOffset(0, 20)
+	titleLbl.Size = UDim2.fromOffset(0, 18)
 	titleLbl.LayoutOrder = 1
 	titleLbl.Text = ""
 	UiTheme.ApplyTextStyle(titleLbl, UiTheme.Typography.Body)
+	titleLbl.TextSize = 13
+	titleLbl.TextColor3 = UiTheme.Colors.TextDark
 	titleLbl.Parent = tip
 	tooltipTitleLabel = titleLbl
 
 	local keyBadge = Instance.new("TextLabel")
 	keyBadge.Name = "KeyHint"
-	keyBadge.BackgroundColor3 = UiTheme.Colors.CockpitElevated
+	keyBadge.BackgroundColor3 = UiTheme.Colors.FrostedBadge
+	keyBadge.BackgroundTransparency = 0.12
 	keyBadge.BorderSizePixel = 0
 	keyBadge.AutomaticSize = Enum.AutomaticSize.XY
-	keyBadge.Size = UDim2.fromOffset(0, 20)
+	keyBadge.Size = UDim2.fromOffset(0, 18)
 	keyBadge.LayoutOrder = 2
 	keyBadge.Text = ""
 	UiTheme.ApplyTextStyle(keyBadge, UiTheme.Typography.Keycap)
-	keyBadge.TextColor3 = UiTheme.Colors.AmberLed
+	keyBadge.TextSize = 11
+	keyBadge.TextColor3 = UiTheme.Colors.TextDark
 	keyBadge.Parent = tip
 	tooltipKeycapLabel = keyBadge
 
@@ -143,27 +144,30 @@ local function buildUi()
 	badgeCorner.CornerRadius = UDim.new(0, 4)
 	badgeCorner.Parent = keyBadge
 
+	local badgeStroke = Instance.new("UIStroke")
+	badgeStroke.Color = UiTheme.Colors.FrostedBorder
+	badgeStroke.Thickness = 1
+	badgeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	badgeStroke.Parent = keyBadge
+
 	local badgePad = Instance.new("UIPadding")
-	badgePad.PaddingLeft = UDim.new(0, 6)
-	badgePad.PaddingRight = UDim.new(0, 6)
+	badgePad.PaddingLeft = UDim.new(0, 5)
+	badgePad.PaddingRight = UDim.new(0, 5)
 	badgePad.PaddingTop = UDim.new(0, 2)
 	badgePad.PaddingBottom = UDim.new(0, 2)
 	badgePad.Parent = keyBadge
 
-	-- Unobtrusive bottom-right cockpit HUD status & tooltip toggle strip (only visible while seated)
+	-- Unobtrusive bottom-right frosted-white cockpit status & tooltip toggle strip (visible only while seated)
 	local bar = Instance.new("Frame")
 	bar.Name = "CockpitStatusStrip"
 	bar.Visible = false
 	bar.AnchorPoint = Vector2.new(1, 1)
-	bar.Position = UDim2.new(1, -16, 1, -16)
+	bar.Position = UDim2.new(1, -14, 1, -14)
 	bar.AutomaticSize = Enum.AutomaticSize.XY
-	bar.Size = UDim2.fromOffset(0, 30)
-	UiTheme.StyleCard(bar, {
-		BackgroundColor3 = UiTheme.Colors.CockpitCharcoal,
-		BackgroundTransparency = 0.14,
-		BorderColor3 = UiTheme.Colors.BorderSubtle,
-		CornerRadius = 6,
-		Padding = 8,
+	bar.Size = UDim2.fromOffset(0, 26)
+	UiTheme.StyleFrostedCard(bar, {
+		CornerRadius = 5,
+		Padding = 6,
 		StrokeThickness = 1,
 	})
 	bar.Parent = gui
@@ -172,7 +176,7 @@ local function buildUi()
 	local barLayout = Instance.new("UIListLayout")
 	barLayout.FillDirection = Enum.FillDirection.Horizontal
 	barLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	barLayout.Padding = UDim.new(0, 12)
+	barLayout.Padding = UDim.new(0, 10)
 	barLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	barLayout.Parent = bar
 
@@ -180,10 +184,11 @@ local function buildUi()
 	camLbl.Name = "CamMode"
 	camLbl.BackgroundTransparency = 1
 	camLbl.AutomaticSize = Enum.AutomaticSize.XY
-	camLbl.Size = UDim2.fromOffset(0, 18)
+	camLbl.Size = UDim2.fromOffset(0, 16)
 	camLbl.LayoutOrder = 1
 	UiTheme.ApplyTextStyle(camLbl, UiTheme.Typography.Caption)
-	camLbl.TextColor3 = UiTheme.Colors.LimestoneWhite
+	camLbl.Font = Enum.Font.GothamMedium
+	camLbl.TextColor3 = UiTheme.Colors.TextDark
 	camLbl.Parent = bar
 	camModeLabel = camLbl
 
@@ -191,10 +196,11 @@ local function buildUi()
 	mirLbl.Name = "MirrorMode"
 	mirLbl.BackgroundTransparency = 1
 	mirLbl.AutomaticSize = Enum.AutomaticSize.XY
-	mirLbl.Size = UDim2.fromOffset(0, 18)
+	mirLbl.Size = UDim2.fromOffset(0, 16)
 	mirLbl.LayoutOrder = 2
 	UiTheme.ApplyTextStyle(mirLbl, UiTheme.Typography.Caption)
-	mirLbl.TextColor3 = UiTheme.Colors.TextSecondary
+	mirLbl.Font = Enum.Font.GothamMedium
+	mirLbl.TextColor3 = UiTheme.Colors.TextDark
 	mirLbl.Parent = bar
 	mirrorModeLabel = mirLbl
 
@@ -203,9 +209,11 @@ local function buildUi()
 	tipBtn.BackgroundTransparency = 1
 	tipBtn.AutoButtonColor = false
 	tipBtn.AutomaticSize = Enum.AutomaticSize.XY
-	tipBtn.Size = UDim2.fromOffset(0, 18)
+	tipBtn.Size = UDim2.fromOffset(0, 16)
 	tipBtn.LayoutOrder = 3
 	UiTheme.ApplyTextStyle(tipBtn, UiTheme.Typography.Caption)
+	tipBtn.Font = Enum.Font.GothamBold
+	tipBtn.TextColor3 = UiTheme.Colors.TextDark
 	tipBtn.Parent = bar
 	tooltipToggleButton = tipBtn
 

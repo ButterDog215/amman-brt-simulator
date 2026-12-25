@@ -3,7 +3,9 @@
 	Bootstrap.server.luau
 	Sole server auto-run entry point for Amman BRT Simulator.
 	Initializes centralized Remotes, registers PhysicsService collision groups,
-	builds the Kent C Proving Ground (when enabled), and applies adult avatar scaling.
+	builds the Kent C Proving Ground (when enabled), spawns the unanchored drivable
+	1:1 Otokar Kent C chassis + graybox body, starts BusStateController & BusPhysicsServer,
+	and applies adult avatar scaling.
 ]]
 
 local PhysicsService = game:GetService("PhysicsService")
@@ -14,8 +16,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local TestPadBuilder = require(Shared:WaitForChild("TestPadBuilder"))
+
+local BusChassisBuilder = require(script.Parent:WaitForChild("BusChassisBuilder"))
 local GrayboxBusBuilder = require(script.Parent:WaitForChild("GrayboxBusBuilder"))
 local BusStateController = require(script.Parent:WaitForChild("BusStateController"))
+local BusPhysicsServer = require(script.Parent:WaitForChild("BusPhysicsServer"))
 
 local function ensureCollisionGroup(groupName: string)
 	if not PhysicsService:IsCollisionGroupRegistered(groupName) then
@@ -28,11 +33,21 @@ local function setupCollisionGroups()
 	ensureCollisionGroup(groups.Players)
 	ensureCollisionGroup(groups.Passengers)
 	ensureCollisionGroup(groups.BusInterior)
+	ensureCollisionGroup(groups.BusChassis)
+	ensureCollisionGroup(groups.BusWheels)
 
 	-- Players and NPC passengers do not body-block each other in the cabin aisle
 	PhysicsService:CollisionGroupSetCollidable(groups.Players, groups.Players, false)
 	PhysicsService:CollisionGroupSetCollidable(groups.Players, groups.Passengers, false)
 	PhysicsService:CollisionGroupSetCollidable(groups.Passengers, groups.Passengers, false)
+
+	-- Dedicated physics wheel collision rules: wheels collide ONLY with world geometry (Default)
+	-- so they never snag on the chassis pan, wheel wells, body shell, or players.
+	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.BusChassis, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.BusInterior, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.BusWheels, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.Players, false)
+	PhysicsService:CollisionGroupSetCollidable(groups.BusWheels, groups.Passengers, false)
 end
 
 local function setCharacterCollisionGroup(character: Model, groupName: string)
@@ -91,12 +106,15 @@ Remotes.InitServer()
 -- 2. Register collision groups
 setupCollisionGroups()
 
--- 3. Build Kent C Proving Ground and 1:1 stationary graybox test bus when flat test pad is enabled
+-- 3. Build Kent C Proving Ground and unanchored drivable 1:1 Otokar Kent C bus
 if GameConfig.UseFlatTestPad then
 	TestPadBuilder.Build()
-	local grayboxBus = GrayboxBusBuilder.Build("KentC_Test_01")
+	local chassis = BusChassisBuilder.Build("KentC_Test_01")
+	local visualHandle = GrayboxBusBuilder.AttachToChassis(chassis)
 	BusStateController.Start()
-	BusStateController.RegisterBus(grayboxBus)
+	BusStateController.RegisterBus(visualHandle)
+	BusPhysicsServer.Start()
+	BusPhysicsServer.RegisterBus(chassis, visualHandle)
 end
 
 -- 4. Hook player avatar scaling & collision groups

@@ -46,10 +46,16 @@ local Colors = table.freeze({
 	-- Semantic & text
 	TextPrimary = Color3.fromRGB(244, 241, 234),
 	TextSecondary = Color3.fromRGB(174, 179, 188),
-	TextDark = Color3.fromRGB(22, 25, 30),
+	TextDark = Color3.fromRGB(18, 20, 24),
 	BorderSubtle = Color3.fromRGB(66, 72, 84),
 	SuccessGreen = Color3.fromRGB(46, 196, 118),
 	DangerRed = Color3.fromRGB(224, 62, 62),
+
+	-- Frosted-white translucent minimal popup/tooltip surface
+	FrostedSurface = Color3.fromRGB(248, 249, 252),
+	FrostedBadge = Color3.fromRGB(232, 236, 242),
+	FrostedBorder = Color3.fromRGB(182, 188, 198),
+	FrostedMutedText = Color3.fromRGB(82, 88, 98),
 })
 
 local Typography = table.freeze({
@@ -137,6 +143,18 @@ function UiTheme.StyleCard(frame: Frame, options: CardOptions?): Frame
 	end
 
 	return frame
+end
+
+function UiTheme.StyleFrostedCard(frame: Frame, options: CardOptions?): Frame
+	local opts = options or ({} :: CardOptions)
+	return UiTheme.StyleCard(frame, {
+		BackgroundColor3 = opts.BackgroundColor3 or Colors.FrostedSurface,
+		BackgroundTransparency = if opts.BackgroundTransparency ~= nil then opts.BackgroundTransparency else 0.16,
+		BorderColor3 = opts.BorderColor3 or Colors.FrostedBorder,
+		CornerRadius = opts.CornerRadius or 5,
+		Padding = if opts.Padding ~= nil then opts.Padding else 6,
+		StrokeThickness = opts.StrokeThickness or 1,
+	})
 end
 
 function UiTheme.CreateKeycap(keyText: string, parent: Instance?, options: KeycapOptions?): Frame

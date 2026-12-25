@@ -371,8 +371,9 @@ local function buildTurningCircle(root: Folder, origin: Vector3)
 	circleFolder.Parent = root
 
 	local center = origin + Vector3.new(-m2s(52.0), 0, m2s(52.0))
+	-- True 12.0m radius (24.0m / ~85.7 studs diameter) so the 12m Kent C can test full-lock turns cleanly inside
 	local outerRadius = BusConfig.Dimensions.TurningRadiusStuds
-	local innerRadius = m2s(6.5)
+	local innerRadius = m2s(5.6)
 	local paintThickness = 0.03
 	local lineWidth = m2s(0.24)
 	local segments = 48
