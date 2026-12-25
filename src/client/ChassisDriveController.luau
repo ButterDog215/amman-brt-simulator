@@ -567,7 +567,8 @@ local function stepPreSimulation(rawDt: number)
 
 		local rollReduce = 1 - suspCfg.LateralRollMomentScale
 		if rollReduce > 1e-3 and math.abs(totalDynamicLatForce) > 1e-3 then
-			local rollComp = math.clamp((-totalDynamicLatForce * suspCfg.PitchTransferLeverArmStuds * rollReduce) / (2 * dims.TrackWidthStuds), -maxCouple, maxCouple)
+			local avgTrackStuds = (dims.FrontTrackWidthStuds + dims.RearTrackWidthStuds) * 0.5
+			local rollComp = math.clamp((-totalDynamicLatForce * suspCfg.PitchTransferLeverArmStuds * rollReduce) / (2 * avgTrackStuds), -maxCouple, maxCouple)
 			runtime.FL.NormalForce = math.clamp(runtime.FL.NormalForce - rollComp, 0, maxFrontF)
 			runtime.FR.NormalForce = math.clamp(runtime.FR.NormalForce + rollComp, 0, maxFrontF)
 			runtime.RL.NormalForce = math.clamp(runtime.RL.NormalForce - rollComp, 0, maxRearF)

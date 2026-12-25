@@ -1,11 +1,11 @@
 # Amman BRT Simulator — Codebase Index
 
-**Last Updated:** M1.7.1 — Realistic 1->2 Torque-Converter Slip & Clutch-Sync Shift Feel
+**Last Updated:** M1.9 — Lock King Long XMQ6127AGW 1:1 Factory Chassis Dimensions & Multi-Bus Preset
 
 ## Shared (`src/shared/`)
 - `Remotes.luau` — Centralized, strictly typed RemoteEvent/RemoteFunction registry (`InitServer`, `InitClient`, `GetEvent`, `GetFunction`, `GetAll`), `BusStateSnapshot`, and `PlayerSettingsData` (`seatY`, `seatZ`).
 - `GameConfig.luau` — World scale (`METERS_PER_STUD = 0.28`, `STUDS_PER_METER = 1 / 0.28`), unit converters, adult avatar scaling, collision group names (`Players`, `Passengers`, `BusInterior`, `BusChassis`, `BusChassisCollider`, `BusWheels`), `UseFlatTestPad = true`, and `SweilehOriginOffset`.
-- `BusConfig.luau` — Exact 1:1 Otokar Kent C 12m dimensions (`12.00m x 2.55m`, wheelbase `5.64m`, front/rear overhangs `2.74m`/`3.62m`, track `2.10m`, `275/70 R22.5` single front / `1.95`-stud dual rear tires), `ShowGrayboxBody` toggle, heavy symmetric ballast densities (~774 RMU), Single-Body Raycast Air-Ride suspension (`1.40 Hz`, `0.44`/`0.30` compression/rebound damping, `18` studs/s `compVel` clamp, stiffer ARB + roll-center scaling, subtle brake dive/accel squat, kneel), custom tire grip (`mu_lat ~ 1.25`), speed-dependent multi-turn steering (`~1.35s` center-to-lock at low speed, `0.42x` at highway speed, stay-turned `< 1.2 km/h`, rolling caster return, `720°` steering wheel, `CenterSteering = Backspace`), Ackermann (`53 deg`/`42 deg`) & `5.5 deg` dynamic caster lean, progressive keyboard pneumatic air-brakes (`0.18` bite -> `1.0` over `0.75s`, `0.16s` release, `~8.5 bar`), ZF EcoLife 6-speed automatic `AutoGears` (`D1`–`D6`, 3-stage S-curve `1->2` hydraulic clutch-sync `0.44s@32%` + `210 RPM` `D1` torque-converter slip, `0.11s@50%` `2->6` powershift, `3.5 km/h` hysteresis, turbo spool-up, Earth-grade gravity normalization, strict `75 km/h` governor, `15 km/h` reverse, `S` = 4-wheel service brake only), unified `Actions`/`Keybinds` (including `ToggleSeatAdjust = O`), plug-and-play `Gamepad` tuning/bindings, tall portrait 30 FPS `Mirrors` settings, 3-mode `Camera` config with cab-clamped `SeatAdjust` bounds, swap-ready 3D spatial `Audio` slots/mixing/EQ curves, and swap-ready `Branding` layer.
+- `BusConfig.luau` — Multi-bus vehicle preset registry (`BusConfig.Vehicles.KingLong_XMQ6127AGW` active default + backward-compatible `Dimensions`/`Performance`/`Anchors` aliases for easy `Otokar_Vectio_C` addition): exact 1:1 factory King Long XMQ6127AGW (`11.98m x 2.55m x 3.09m` total / `2.86m` roof crown, `0.30m` skirt clearance, `0.34m` low-entry floor, `6.00m` wheelbase, `2.67m`/`3.31m` overhangs, `2.102m` front track, `1.860m` rear dual-wheel centerline with `0.31m` dual spacing, `0.96m` 22.5" tires, `1.25m x 2.06m` 2-2-0 doors, `80 km/h` max speed, `11.0m` turning radius, `>=30%` gradeability, `300L` tank, `29/85` capacity), `ShowGrayboxBody` toggle, Single-Body Raycast Air-Ride suspension (`1.40 Hz`), speed-dependent Ackermann steering (`53.5°`/`42.5°`), progressive pneumatic air-brakes, 6-speed automatic `AutoGears` (`D1`–`D6` to `80 km/h`), unified `Actions`/`Keybinds`, `Gamepad`, `Mirrors`, 3-mode `Camera`, 3D `Audio` slots, and swap-ready `Branding` layer.
 - `RouteConfig.luau` — All 10 bilingual Route 99 stops (`Sweileh Terminal <-> Jordan Museum`) and `ChunkSockets.Chunk1_EndSocket` placeholder.
 - `TestPadBuilder.luau` — Procedural Kent C Proving Ground near `(0, 0, 0)` (asphalt yard, SpawnLocation, 1:1 mock Amman BRT station matched to low-floor sill height, raised red BRT lane strip, 6.5% grade overpass, true 12.0m radius / 24.0m diameter turning circle, and 5 real rounded yellow/black cylindrical speedbumps spaced 25 studs apart).
 
@@ -34,6 +34,9 @@
 ## Registered Remotes (`src/shared/Remotes.luau`)
 - **RemoteEvents:** `BusActionRequest`, `BusDriveInput`, `BusGearShiftRequest`, `BusStateSync`, `RouteStateSync`, `PlayerSettingsUpdate`
 - **RemoteFunctions:** `GetBusState`, `GetRouteState`, `GetPlayerSettings`
+
+## Tools (`tools/blender/`)
+- `bus_dimensions.py` — Shared single-source-of-truth Python spec exporting all locked 1:1 King Long XMQ6127AGW dimensions (meters & studs), axle/track/dual-tire coordinates, 2-2-0 door bounds, cockpit/mirror/lamp/audio anchors, performance metadata, and Roblox-to-Blender axis mapping (`+X` Right, `+Y` Forward / `-Z` Roblox, `+Z` Up / `+Y` Roblox).
 
 ## World & Chunk Anchors (`data/`)
 - **Sweileh Terminal Origin Offset:** `(-3500, 180, -3500)` studs (provisional until Chunk 1 Pass 1 lock)

@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: M1.7.1 — Realistic 1->2 Torque-Converter Slip & Clutch-Sync Shift Feel (`backup/M1.7.1-20261225`).
-Next: M2 — Blender 4-Module Otokar Kent C Art Meshes / Route 99 Chunk 1 (per roadmap).
+Completed: M1.9 — Lock King Long XMQ6127AGW 1:1 Factory Chassis Dimensions & Multi-Bus Preset (`backup/M1.9-20261225`).
+Next: M2.0 — Blender Exterior Shell (`tools/blender/01_exterior_shell.py` importing `bus_dimensions.py`).

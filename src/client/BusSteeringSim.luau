@@ -77,8 +77,9 @@ function BusSteeringSim.ComputeAckermannAnglesRad(steerPos: number, absSpeedKmh:
 	end
 
 	local innerRad = math.rad(mag * chassisCfg.MaxInnerSteerAngleDeg)
+	local frontTrackM = dims.FrontTrackWidthMeters or dims.TrackWidthMeters
 	local outerRad = math.min(
-		math.atan(dims.WheelbaseMeters / (dims.WheelbaseMeters / math.tan(innerRad) + dims.TrackWidthMeters)),
+		math.atan(dims.WheelbaseMeters / (dims.WheelbaseMeters / math.tan(innerRad) + frontTrackM)),
 		math.rad(chassisCfg.MaxOuterSteerAngleDeg)
 	)
 

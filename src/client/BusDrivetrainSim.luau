@@ -279,8 +279,16 @@ function BusDrivetrainSim.Step(state: DrivetrainState, input: DrivetrainStepInpu
 					local launchT = math.clamp(signedKmh / math.max(chassisCfg.SoftLaunchMaxKmh, 1), 0, 1)
 					baseAccel = curSpec.LaunchAccelMps2 + (curSpec.PeakAccelMps2 - curSpec.LaunchAccelMps2) * launchT
 					if input.LookVectorY > 0.02 then
+						-- Low-gear torque-converter hill-climb reserve supporting >= 30% factory gradeability
+						local maxGrade = (chassisCfg.MinGradeabilityPercent or 30.0) / 100
+						local maxSinTheta = maxGrade / math.sqrt(1 + maxGrade * maxGrade)
+						local gradeSin = math.min(input.LookVectorY, maxSinTheta)
+						local gradeGravityMps2 = chassisCfg.RealWorldGravityMps2 * gradeSin
 						local gradeT = math.clamp((input.LookVectorY - 0.02) / 0.045, 0, 1)
-						baseAccel += chassisCfg.HillStartReserveMps2 * gradeT * (1 - launchT * 0.5)
+						baseAccel += math.max(
+							chassisCfg.HillStartReserveMps2 * gradeT * (1 - launchT * 0.5),
+							gradeGravityMps2 * 0.85 * (1 - launchT * 0.35)
+						)
 					end
 				else
 					local bandT = math.clamp(

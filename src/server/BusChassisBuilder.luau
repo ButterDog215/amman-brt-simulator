@@ -49,8 +49,8 @@ export type ChassisHandle = {
 	Wheels: { [CornerId]: WheelCornerRig },
 }
 
-local BUS_MODEL_NAME = "OtokarKentC_Bus"
-local DEFAULT_BUS_ID = "KentC_Test_01"
+local BUS_MODEL_NAME = BusConfig.ActiveVehicle.ModelName
+local DEFAULT_BUS_ID = BusConfig.ActiveVehicle.DefaultBusId
 
 local BusChassisBuilder = {}
 
@@ -206,28 +206,34 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	if existingOld then
 		existingOld:Destroy()
 	end
+	local existingLegacy = Workspace:FindFirstChild("OtokarKentC_Bus")
+	if existingLegacy then
+		existingLegacy:Destroy()
+	end
 	local existing = Workspace:FindFirstChild(BUS_MODEL_NAME)
 	if existing then
 		existing:Destroy()
 	end
 
 	local dims = BusConfig.Dimensions
+	local anchors = BusConfig.Anchors
 	local chassisCfg = BusConfig.Chassis
-	local L, W, H = dims.LengthStuds, dims.WidthStuds, dims.HeightStuds
+	local L, W, H = dims.LengthStuds, dims.WidthStuds, dims.RoofCrownHeightStuds
 	local halfL, halfW = L / 2, W / 2
 	local sillY = dims.LowFloorSillHeightStuds
 	local chassisColliderGroup = GameConfig.CollisionGroups.BusChassisCollider
 
-	-- Park cleanly in the red BRT lane beside the mock station curb (curb at Z = m2s(7.7))
+	-- Park cleanly at exact Y = 0 ground contact in the red BRT lane beside the mock station curb
 	local origin = GameConfig.World.ProvingGroundOrigin
 	local curbZ = m2s(10.0 - 2.3)
-	local groundPos = origin + Vector3.new(0, 0.06, curbZ - halfW - m2s(0.18))
+	local groundPos = origin + Vector3.new(0, 0, curbZ - halfW - m2s(0.18))
 	-- Face +X so local +X (curbside doors) faces +Z (the station platform)
 	local groundCF = CFrame.lookAt(groundPos, groundPos + Vector3.xAxis)
 
 	local model = Instance.new("Model")
 	model.Name = BUS_MODEL_NAME
 	model:SetAttribute("BusId", resolvedBusId)
+	model:SetAttribute("VehicleId", BusConfig.ActiveVehicleId)
 	model:SetAttribute("TargetKneel", false)
 	model:SetAttribute("Gear", BusConfig.Transmission.DefaultGear)
 	model:SetAttribute("ParkingBrakeOn", true)
@@ -263,15 +269,13 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	makeAttachment("CockpitMount", chassisRoot, Vector3.zero)
 	makeAttachment("DoorsMount", chassisRoot, Vector3.zero)
 
-	-- 3D spatial audio anchors on ChassisRoot (rear-left engine bay, mid-cabin, axle center, doors, cockpit)
-	local frontZAudio = -halfL + dims.FrontOverhangStuds
-	local rearZAudio = frontZAudio + dims.WheelbaseStuds
-	makeAttachment("EngineAudioAnchor", chassisRoot, Vector3.new(-m2s(0.65), m2s(0.55), halfL - m2s(1.60)))
-	makeAttachment("CabinAudioAnchor", chassisRoot, Vector3.new(0, m2s(2.15), -m2s(0.40)))
-	makeAttachment("BrakeAudioAnchor", chassisRoot, Vector3.new(0, -m2s(0.05), (frontZAudio + rearZAudio) * 0.5))
-	makeAttachment("FrontDoorAudioAnchor", chassisRoot, Vector3.new(halfW - m2s(0.18), m2s(2.15), -halfL + m2s(1.22)))
-	makeAttachment("MidDoorAudioAnchor", chassisRoot, Vector3.new(halfW - m2s(0.18), m2s(2.15), m2s(0.15)))
-	makeAttachment("CockpitAudioAnchor", chassisRoot, Vector3.new(-m2s(0.60), m2s(0.85), -halfL + m2s(0.85)))
+	-- 3D spatial audio anchors on ChassisRoot driven by active vehicle preset
+	makeAttachment("EngineAudioAnchor", chassisRoot, anchors.Audio.Engine)
+	makeAttachment("CabinAudioAnchor", chassisRoot, anchors.Audio.Cabin)
+	makeAttachment("BrakeAudioAnchor", chassisRoot, anchors.Audio.Brake)
+	makeAttachment("FrontDoorAudioAnchor", chassisRoot, anchors.Audio.FrontDoor)
+	makeAttachment("MidDoorAudioAnchor", chassisRoot, anchors.Audio.MidDoor)
+	makeAttachment("CockpitAudioAnchor", chassisRoot, anchors.Audio.Cockpit)
 
 	-- Clean low-friction UnderbodyCollider positioned well above the axle contact plane (~2.0 studs)
 	-- with beveled front/rear overhang clearance so it never scrapes entering or cresting the 6.5% overpass
@@ -369,17 +373,19 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	)
 	weldParts(chassisRoot, upperBodyBallast)
 
-	-- 4-wheel exact Kent C axle geometry:
-	-- Front overhang = 2.74m, Wheelbase = 5.64m (20.14 studs), Rear overhang = 3.62m, Track = 2.10m (7.50 studs)
-	local halfTrack = dims.TrackWidthStuds / 2
-	local frontZ = -halfL + dims.FrontOverhangStuds
-	local rearZ = frontZ + dims.WheelbaseStuds
+	-- 4-wheel exact factory axle & track geometry from active vehicle preset:
+	-- Front axle at -FrontAxleFromCenterStuds (-3.32m / -11.86 studs), track 2.102m (+/-1.051m)
+	-- Rear axle at -RearAxleFromCenterStuds (+2.68m / +9.57 studs), dual-wheel track 1.860m (+/-0.930m)
+	local frontHalfTrack = dims.FrontTrackWidthStuds * 0.5
+	local rearHalfTrack = dims.RearTrackWidthStuds * 0.5
+	local frontZ = -dims.FrontAxleFromCenterStuds
+	local rearZ = -dims.RearAxleFromCenterStuds
 
 	local wheels: { [CornerId]: WheelCornerRig } = {
-		FL = buildWheelCorner("FL", true, false, -halfTrack, frontZ, groundCF, chassisRoot, sillY, model),
-		FR = buildWheelCorner("FR", true, true, halfTrack, frontZ, groundCF, chassisRoot, sillY, model),
-		RL = buildWheelCorner("RL", false, false, -halfTrack, rearZ, groundCF, chassisRoot, sillY, model),
-		RR = buildWheelCorner("RR", false, true, halfTrack, rearZ, groundCF, chassisRoot, sillY, model),
+		FL = buildWheelCorner("FL", true, false, -frontHalfTrack, frontZ, groundCF, chassisRoot, sillY, model),
+		FR = buildWheelCorner("FR", true, true, frontHalfTrack, frontZ, groundCF, chassisRoot, sillY, model),
+		RL = buildWheelCorner("RL", false, false, -rearHalfTrack, rearZ, groundCF, chassisRoot, sillY, model),
+		RR = buildWheelCorner("RR", false, true, rearHalfTrack, rearZ, groundCF, chassisRoot, sillY, model),
 	}
 
 	return {

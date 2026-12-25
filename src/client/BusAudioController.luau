@@ -41,7 +41,7 @@ type LoopRig = {
 	TransWhine: Sound?,
 }
 
-local BUS_MODEL_NAME = "OtokarKentC_Bus"
+local BUS_MODEL_NAME = BusConfig.ActiveVehicle.ModelName
 local BusAudioController = {}
 
 local exteriorGroup: SoundGroup? = nil
@@ -460,7 +460,7 @@ local function stepAudioFrame(rawDt: number)
 
 	-- 3. ZF Transmission / Decel Retarder Whine (EngineAudioAnchor)
 	if loops.TransWhine then
-		local speedNorm = math.clamp(speedKmh / 75.0, 0, 1)
+		local speedNorm = math.clamp(speedKmh / math.max(BusConfig.Chassis.GovernorKmh, 1), 0, 1)
 		local isDeceling = (prevSpeedKmh - speedKmh) > (0.4 * dt) or brakePressure > 0.08
 		local decelBoost = if isDeceling then (0.45 + 0.55 * brakePressure) else (0.18 + 0.22 * throttleLoad)
 		loops.TransWhine.Volume = cues.TransWhine.BaseVolume * speedNorm * decelBoost * (1 - 0.50 * shiftPulse)
