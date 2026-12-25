@@ -57,10 +57,14 @@ type CornerRig = {
 type CornerRuntime = {
 	Grounded: boolean,
 	SpringLen: number,
-	Compression: number,
+	Deflection: number,
 	NormalForce: number,
 	GroundNormal: Vector3,
 	HubWorldPos: Vector3,
+	FwdAxis: Vector3,
+	RightAxis: Vector3,
+	LongForce: number,
+	LatForce: number,
 	VertOffset: number,
 	SpinAngle: number,
 	SteerRad: number,
@@ -69,14 +73,17 @@ type CornerRuntime = {
 type SuspensionCalibration = {
 	Mass: number,
 	Gravity: number,
+	Wheelbase: number,
 	StaticFrontForce: number,
 	StaticRearForce: number,
 	CornerMassFront: number,
 	CornerMassRear: number,
 	StiffnessFront: number,
 	StiffnessRear: number,
-	DampingFront: number,
-	DampingRear: number,
+	CompDampingFront: number,
+	CompDampingRear: number,
+	RebDampingFront: number,
+	RebDampingRear: number,
 	ArbFront: number,
 	ArbRear: number,
 }
@@ -111,10 +118,10 @@ local syncAccum = 0
 local started = false
 
 local runtime: { [CornerId]: CornerRuntime } = {
-	FL = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
-	FR = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
-	RL = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
-	RR = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Compression = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+	FL = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Deflection = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, FwdAxis = -Vector3.zAxis, RightAxis = Vector3.xAxis, LongForce = 0, LatForce = 0, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+	FR = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Deflection = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, FwdAxis = -Vector3.zAxis, RightAxis = Vector3.xAxis, LongForce = 0, LatForce = 0, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+	RL = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Deflection = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, FwdAxis = -Vector3.zAxis, RightAxis = Vector3.xAxis, LongForce = 0, LatForce = 0, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
+	RR = { Grounded = false, SpringLen = BusConfig.Suspension.RestSpringLengthStuds, Deflection = 0, NormalForce = 0, GroundNormal = Vector3.yAxis, HubWorldPos = Vector3.zero, FwdAxis = -Vector3.zAxis, RightAxis = Vector3.xAxis, LongForce = 0, LatForce = 0, VertOffset = 0, SpinAngle = 0, SteerRad = 0 },
 }
 
 local function rebuildRaycastParams(bus: Model?)
@@ -232,23 +239,27 @@ local function ensureCalibration(root: BasePart): SuspensionCalibration?
 	local mFront = fFront / g
 	local mRear = fRear / g
 
-	local targetComp = math.max(suspCfg.TargetStaticCompressionStuds, 0.1)
-	local kFront = fFront / targetComp
-	local kRear = fRear / targetComp
-	local cFront = suspCfg.DampingRatio * 2 * math.sqrt(kFront * mFront)
-	local cRear = suspCfg.DampingRatio * 2 * math.sqrt(kRear * mRear)
+	-- Authentic city-bus air-ride natural frequency (~1.20 Hz) + asymmetric lightly underdamped bounce
+	local omega = 2 * math.pi * suspCfg.NaturalFrequencyHz
+	local kFront = mFront * omega * omega
+	local kRear = mRear * omega * omega
+	local cCritFront = 2 * math.sqrt(kFront * mFront)
+	local cCritRear = 2 * math.sqrt(kRear * mRear)
 
 	local cal: SuspensionCalibration = {
 		Mass = mass,
 		Gravity = g,
+		Wheelbase = wheelbase,
 		StaticFrontForce = fFront,
 		StaticRearForce = fRear,
 		CornerMassFront = mFront,
 		CornerMassRear = mRear,
 		StiffnessFront = kFront,
 		StiffnessRear = kRear,
-		DampingFront = cFront,
-		DampingRear = cRear,
+		CompDampingFront = suspCfg.CompressionDampingRatio * cCritFront,
+		CompDampingRear = suspCfg.CompressionDampingRatio * cCritRear,
+		RebDampingFront = suspCfg.ReboundDampingRatio * cCritFront,
+		RebDampingRear = suspCfg.ReboundDampingRatio * cCritRear,
 		ArbFront = kFront * suspCfg.AntiRollRatioFront,
 		ArbRear = kRear * suspCfg.AntiRollRatioRear,
 	}
@@ -399,11 +410,13 @@ local function stepPreSimulation(rawDt: number)
 		kneelAlpha = math.max(targetKneelAlpha, kneelAlpha - kneelRate * dt)
 	end
 
-	-- Pass 1: 4-wheel downward raycasts & vertical air-ride spring + damping forces
+	-- Pass 1: 4-wheel downward raycasts & pneumatic air-ride spring + asymmetric damping forces
 	local wheelR = dims.WheelRadiusStuds
 	local castUp = suspCfg.CastOriginUpOffsetStuds
 	local minLen = suspCfg.MinSpringLengthStuds
 	local restLen = suspCfg.RestSpringLengthStuds
+	local maxDroop = suspCfg.MaxDroopTravelStuds
+	local droopTaperFrac = suspCfg.DroopTaperFrac
 	local params = raycastParams :: RaycastParams
 
 	for _, corner in ipairs(CORNERS) do
@@ -412,7 +425,7 @@ local function stepPreSimulation(rawDt: number)
 		if not rig then
 			rt.Grounded = false
 			rt.NormalForce = 0
-			rt.Compression = 0
+			rt.Deflection = 0
 			continue
 		end
 
@@ -420,7 +433,8 @@ local function stepPreSimulation(rawDt: number)
 		rt.HubWorldPos = hubPos
 
 		local kneelDrop = if rig.IsRight then suspCfg.KneelDropStuds * kneelAlpha else 0
-		local effectiveFreeLen = suspCfg.FreeSpringLengthStuds - kneelDrop
+		local targetRestLen = restLen - kneelDrop
+		local effectiveFreeLen = targetRestLen + maxDroop
 		local maxRayDist = effectiveFreeLen + wheelR
 		local castOrigin = hubPos + upVec * castUp
 
@@ -431,23 +445,38 @@ local function stepPreSimulation(rawDt: number)
 
 			local springLen = result.Distance - wheelR
 			local clampedLen = math.clamp(springLen, minLen, effectiveFreeLen)
-			local compression = math.max(0, effectiveFreeLen - springLen)
+			local deflection = targetRestLen - springLen
 			rt.SpringLen = clampedLen
-			rt.Compression = compression
+			rt.Deflection = deflection
 			rt.VertOffset = restLen - clampedLen
 
 			local hubVel = root:GetVelocityAtPosition(hubPos)
 			local vUp = hubVel:Dot(upVec)
 
 			local k = if rig.IsFront then cal.StiffnessFront else cal.StiffnessRear
-			local c = if rig.IsFront then cal.DampingFront else cal.DampingRear
 			local staticF = if rig.IsFront then cal.StaticFrontForce else cal.StaticRearForce
+			local c = if vUp < 0
+				then (if rig.IsFront then cal.CompDampingFront else cal.CompDampingRear)
+				else (if rig.IsFront then cal.RebDampingFront else cal.RebDampingRear)
 
-			local fSpring = k * compression
+			-- Pneumatic air-bag equilibrium at ride height + 1.20 Hz spring rate + smooth droop taper
+			local fSpring = staticF + k * deflection
+			if deflection < 0 then
+				local droopFrac = math.clamp((effectiveFreeLen - springLen) / math.max(maxDroop, 0.05), 0, 1)
+				if droopFrac < droopTaperFrac then
+					local t = droopFrac / math.max(droopTaperFrac, 0.01)
+					fSpring *= t * t * (3 - 2 * t)
+				end
+			end
+
 			local fDamp = -c * vUp
+			local bumpStartLen = math.min(targetRestLen - 0.15, restLen - suspCfg.MaxBumpTravelStuds)
 			local fBump = 0
-			if springLen < minLen then
-				fBump = k * suspCfg.BumpStopMultiplier * (minLen - springLen)
+			if springLen < bumpStartLen then
+				local bumpPen = bumpStartLen - springLen
+				local bumpSpan = math.max(bumpStartLen - minLen, 0.15)
+				local normPen = bumpPen / bumpSpan
+				fBump = k * suspCfg.BumpStopMultiplier * bumpPen * (1 + normPen * 2.5)
 			end
 
 			rt.NormalForce = math.clamp(fSpring + fDamp + fBump, 0, staticF * suspCfg.MaxWheelForceMultiplier)
@@ -455,20 +484,20 @@ local function stepPreSimulation(rawDt: number)
 			rt.Grounded = false
 			rt.GroundNormal = upVec
 			rt.SpringLen = effectiveFreeLen
-			rt.Compression = 0
+			rt.Deflection = -maxDroop
 			rt.NormalForce = 0
 			rt.VertOffset = restLen - effectiveFreeLen
 		end
 	end
 
-	-- Pass 2: Per-axle anti-roll bar stabilization (authentic 2-4 deg roll, never tips, doesn't fight kneeling)
+	-- Pass 2: Per-axle anti-roll bar stabilization (authentic 2.5-4.5 deg sway, never fights kneeling)
 	if runtime.FL.Grounded and runtime.FR.Grounded then
-		local arbF = cal.ArbFront * (runtime.FR.Compression - runtime.FL.Compression)
+		local arbF = cal.ArbFront * (runtime.FR.Deflection - runtime.FL.Deflection)
 		runtime.FR.NormalForce = math.max(0, runtime.FR.NormalForce + arbF)
 		runtime.FL.NormalForce = math.max(0, runtime.FL.NormalForce - arbF)
 	end
 	if runtime.RL.Grounded and runtime.RR.Grounded then
-		local arbR = cal.ArbRear * (runtime.RR.Compression - runtime.RL.Compression)
+		local arbR = cal.ArbRear * (runtime.RR.Deflection - runtime.RL.Deflection)
 		runtime.RR.NormalForce = math.max(0, runtime.RR.NormalForce + arbR)
 		runtime.RL.NormalForce = math.max(0, runtime.RL.NormalForce - arbR)
 	end
@@ -527,6 +556,7 @@ local function stepPreSimulation(rawDt: number)
 	local holdGain = math.min(chassisCfg.StaticHoldDamping, 0.85 / dt)
 	local brakeFactor = math.clamp(airPressureBar / airCfg.NormalTargetBar, 0.45, 1.0)
 
+	local totalDynamicLongForce = 0
 	for _, corner in ipairs(CORNERS) do
 		local rig = cornerRigs[corner]
 		local rt = runtime[corner]
@@ -535,6 +565,8 @@ local function stepPreSimulation(rawDt: number)
 		end
 
 		if not rt.Grounded or rt.NormalForce <= 0 then
+			rt.LongForce = 0
+			rt.LatForce = 0
 			rig.ForceActuator.Force = Vector3.zero
 			continue
 		end
@@ -545,6 +577,8 @@ local function stepPreSimulation(rawDt: number)
 		local fwdAxis = if rawFwd.Magnitude > 1e-4 then rawFwd.Unit else wheelCF.LookVector
 		local rawRight = wheelCF.RightVector - gNorm * wheelCF.RightVector:Dot(gNorm)
 		local rightAxis = if rawRight.Magnitude > 1e-4 then rawRight.Unit else wheelCF.RightVector
+		rt.FwdAxis = fwdAxis
+		rt.RightAxis = rightAxis
 
 		local hubVel = root:GetVelocityAtPosition(rt.HubWorldPos)
 		local vFwd = hubVel:Dot(fwdAxis)
@@ -594,9 +628,33 @@ local function stepPreSimulation(rawDt: number)
 
 			local maxLong = chassisCfg.LongitudinalFrictionCoeff * rt.NormalForce
 			fLong = math.clamp(fLong, -maxLong, maxLong)
+			totalDynamicLongForce += (fLong - slopeLongComp)
 		end
 
-		rig.ForceActuator.Force = upVec * rt.NormalForce + fwdAxis * fLong + rightAxis * fLat
+		rt.LongForce = fLong
+		rt.LatForce = fLat
+	end
+
+	-- Pass 4: Longitudinal weight-transfer pitch couple (brake dive, accel squat, shift-pause dip & stop nod)
+	if not staticHoldActive and groundedCount == 4 and math.abs(totalDynamicLongForce) > 1e-3 then
+		local pitchScale = if isServiceBraking then suspCfg.BrakePitchTransferScale else suspCfg.AccelPitchTransferScale
+		local rawTransfer = (totalDynamicLongForce * suspCfg.PitchTransferLeverArmStuds * pitchScale) / (2 * cal.Wheelbase)
+		local maxTransfer = cal.StaticFrontForce * 0.35
+		local transfer = math.clamp(rawTransfer, -maxTransfer, maxTransfer)
+		local maxFrontF = cal.StaticFrontForce * suspCfg.MaxWheelForceMultiplier
+		local maxRearF = cal.StaticRearForce * suspCfg.MaxWheelForceMultiplier
+		runtime.FL.NormalForce = math.clamp(runtime.FL.NormalForce + transfer, 0, maxFrontF)
+		runtime.FR.NormalForce = math.clamp(runtime.FR.NormalForce + transfer, 0, maxFrontF)
+		runtime.RL.NormalForce = math.clamp(runtime.RL.NormalForce - transfer, 0, maxRearF)
+		runtime.RR.NormalForce = math.clamp(runtime.RR.NormalForce - transfer, 0, maxRearF)
+	end
+
+	for _, corner in ipairs(CORNERS) do
+		local rig = cornerRigs[corner]
+		local rt = runtime[corner]
+		if rig and rt.Grounded and rt.NormalForce > 0 then
+			rig.ForceActuator.Force = upVec * rt.NormalForce + rt.FwdAxis * rt.LongForce + rt.RightAxis * rt.LatForce
+		end
 	end
 
 	-- Throttled telemetry sync to server (brake lights, kneel auto-cancel, air pressure)

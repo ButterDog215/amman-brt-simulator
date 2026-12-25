@@ -319,11 +319,11 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	)
 	weldParts(chassisRoot, upperHull)
 
-	-- Weighted Kent C ballast blocks (~40% front / ~60% rear weight bias, low CoM below floor height, X = 0 for dead-level roll)
+	-- Weighted Kent C ballast blocks (~40% front / ~60% rear weight bias, realistic ~4.0-stud CoM height, X = 0 for dead-level roll)
 	local floorBallast = makePhysicsBox(
 		"Ballast_FloorPan",
 		Vector3.new(m2s(1.90), m2s(0.15), m2s(5.32)),
-		groundCF * CFrame.new(0, m2s(0.24), -m2s(0.22)),
+		groundCF * CFrame.new(0, m2s(0.75), -m2s(0.22)),
 		chassisFolder,
 		chassisCfg.FloorBallastDensity,
 		false,
@@ -336,7 +336,7 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 	local engineBallast = makePhysicsBox(
 		"Ballast_RearEngine",
 		Vector3.new(m2s(1.35), m2s(0.20), m2s(1.75)),
-		groundCF * CFrame.new(0, m2s(0.30), halfL - m2s(3.35)),
+		groundCF * CFrame.new(0, m2s(0.95), halfL - m2s(3.35)),
 		chassisFolder,
 		chassisCfg.EngineBallastDensity,
 		false,
@@ -345,6 +345,19 @@ function BusChassisBuilder.Build(busId: string?): ChassisHandle
 		chassisColliderGroup
 	)
 	weldParts(chassisRoot, engineBallast)
+
+	local upperBodyBallast = makePhysicsBox(
+		"Ballast_UpperBody",
+		Vector3.new(m2s(1.90), m2s(0.22), m2s(7.00)),
+		groundCF * CFrame.new(0, m2s(2.15), 0),
+		chassisFolder,
+		chassisCfg.UpperBodyBallastDensity,
+		false,
+		false,
+		0.2,
+		chassisColliderGroup
+	)
+	weldParts(chassisRoot, upperBodyBallast)
 
 	-- 4-wheel exact Kent C axle geometry:
 	-- Front overhang = 2.74m, Wheelbase = 5.64m (20.14 studs), Rear overhang = 3.62m, Track = 2.10m (7.50 studs)

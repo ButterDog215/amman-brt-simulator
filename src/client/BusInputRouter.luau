@@ -10,6 +10,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -192,7 +193,9 @@ local function updateSeatedState(seated: boolean, seatPart: BasePart?)
 		activeBus = bus
 		activeBusId = busId
 		activeSeat = seatPart
+		ProximityPromptService.Enabled = false
 	else
+		ProximityPromptService.Enabled = true
 		if not isSeated then
 			return
 		end

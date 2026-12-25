@@ -394,9 +394,9 @@ function GrayboxBusBuilder.AttachToChassis(chassis: ChassisHandle): GrayboxBusHa
 	frontDoorExteriorPrompt.ActionText = "Close Front Door"
 	frontDoorExteriorPrompt.ObjectText = "Front Door"
 	frontDoorExteriorPrompt.HoldDuration = 0
-	frontDoorExteriorPrompt.MaxActivationDistance = 10
+	frontDoorExteriorPrompt.MaxActivationDistance = 6.5
 	frontDoorExteriorPrompt.RequiresLineOfSight = false
-	frontDoorExteriorPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	frontDoorExteriorPrompt.KeyboardKeyCode = Enum.KeyCode.F
 	frontDoorExteriorPrompt.Parent = extDoorBtn
 
 	-- A-pillar mirror anchors + housings
