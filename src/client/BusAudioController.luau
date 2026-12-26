@@ -9,6 +9,7 @@
 	  ECAS kneel air cues, cockpit clicks/blinker relay, and dynamic Interior/Exterior EQ
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -48,6 +49,9 @@ local BusAudioController = {}
 
 local exteriorGroup: SoundGroup? = nil
 local cabinMuffleEq: EqualizerSoundEffect? = nil
+local tunnelReverb: ReverbSoundEffect? = nil
+local tunnelZones: { BasePart } = {}
+local tunnelBlend = 0
 
 local boundBus: Model? = nil
 local boundBusId: string? = nil
@@ -55,6 +59,8 @@ local boundGeneration = 0
 local anchors: AudioAnchors = {}
 local loops: LoopRig = {}
 local preloadedCues: { Sound } = {}
+local relayTickSound: Sound? = nil
+local relayTockSound: Sound? = nil
 local tellTaleL: BasePart? = nil
 local tellTaleR: BasePart? = nil
 
@@ -115,6 +121,8 @@ local function destroyLoopRig()
 		end
 	end
 	table.clear(preloadedCues)
+	relayTickSound = nil
+	relayTockSound = nil
 	loops = {}
 end
 
@@ -297,6 +305,8 @@ local function bindToBus(bus: Model?)
 	preloadCue("Cue_SwitchClick", cues.SwitchClick, anchors.Cockpit, nil, preloadedCues)
 	preloadCue("Cue_EngineStart", cues.EngineStart, anchors.Engine, exteriorGroup, preloadedCues)
 	preloadCue("Cue_EngineStop", cues.EngineStop, anchors.Engine, exteriorGroup, preloadedCues)
+	relayTickSound = preloadCue("Relay_BlinkerTick", cues.BlinkerTick, anchors.Cockpit, nil, preloadedCues)
+	relayTockSound = preloadCue("Relay_BlinkerTock", cues.BlinkerTock, anchors.Cockpit, nil, preloadedCues)
 
 	local boundCount = #preloadedCues
 	for _, snd in ipairs({
@@ -403,6 +413,26 @@ local function handleStateSnapshot(nextSnap: BusStateSnapshot)
 	end
 end
 
+local function isInTunnelZone(): boolean
+	if #tunnelZones == 0 then
+		return false
+	end
+	local busPos: Vector3? = if boundBus and boundBus.PrimaryPart then boundBus.PrimaryPart.Position else nil
+	local cam = Workspace.CurrentCamera
+	local camPos: Vector3? = if cam then cam.CFrame.Position else nil
+	for _, zone in ipairs(tunnelZones) do
+		if zone.Parent then
+			if busPos and BusAudioHelpers.IsPointInPartBounds(busPos, zone) then
+				return true
+			end
+			if camPos and BusAudioHelpers.IsPointInPartBounds(camPos, zone) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function stepAcoustics(dt: number)
 	local group = exteriorGroup
 	local eq = cabinMuffleEq
@@ -412,6 +442,7 @@ local function stepAcoustics(dt: number)
 
 	local mix = BusConfig.Audio.Mix
 	local acoustics = mix.Acoustics
+	local tunnelCfg = mix.Tunnel
 	local inCabinPov = isSeated and cameraMode == "DriverPOV"
 	local anyDoorOpen = latestState ~= nil and (latestState.FrontDoorOpen or latestState.MiddleDoorOpen)
 
@@ -419,18 +450,51 @@ local function stepAcoustics(dt: number)
 		then (if anyDoorOpen then acoustics.InteriorDoorOpen else acoustics.InteriorClosed)
 		else acoustics.Exterior
 
+	local targetTunnel = if isInTunnelZone() then 1 else 0
+	local tunnelStep = dt / math.max(tunnelCfg.BlendTimeSec, 0.05)
+	if targetTunnel > tunnelBlend then
+		tunnelBlend = math.min(1, tunnelBlend + tunnelStep)
+	else
+		tunnelBlend = math.max(0, tunnelBlend - tunnelStep)
+	end
+
 	local alpha = 1 - math.exp(-mix.AcousticsSmoothRate * dt)
-	eq.LowGain = lerp(eq.LowGain, target.LowGain, alpha)
-	eq.MidGain = lerp(eq.MidGain, target.MidGain, alpha)
+	local targetLow = target.LowGain + tunnelCfg.EqLowBoost * tunnelBlend
+	local targetMid = target.MidGain + tunnelCfg.EqMidBoost * tunnelBlend
+	eq.LowGain = lerp(eq.LowGain, targetLow, alpha)
+	eq.MidGain = lerp(eq.MidGain, targetMid, alpha)
 	eq.HighGain = lerp(eq.HighGain, target.HighGain, alpha)
 	group.Volume = lerp(group.Volume, target.GroupVolume, alpha)
+
+	if tunnelReverb then
+		local wetInside = if inCabinPov
+			then (if anyDoorOpen then tunnelCfg.WetInteriorDoorOpen else tunnelCfg.WetInteriorClosed)
+			else tunnelCfg.WetExterior
+		tunnelReverb.WetLevel = lerp(tunnelCfg.DryWetLevel, wetInside, tunnelBlend)
+	end
+end
+
+local function stopRelaySounds()
+	if relayTickSound and relayTickSound.IsPlaying then
+		pcall(function()
+			relayTickSound:Stop()
+		end)
+	end
+	if relayTockSound and relayTockSound.IsPlaying then
+		pcall(function()
+			relayTockSound:Stop()
+		end)
+	end
 end
 
 local function stepBlinkerRelay()
 	local state = latestState
 	local active = state ~= nil and (state.HazardsOn or state.LeftIndicatorOn or state.RightIndicatorOn)
 	if not active then
-		lastBlinkHalfCycle = nil
+		if lastBlinkHalfCycle ~= nil then
+			lastBlinkHalfCycle = nil
+			stopRelaySounds()
+		end
 		return
 	end
 
@@ -440,15 +504,18 @@ local function stepBlinkerRelay()
 	end
 	lastBlinkHalfCycle = halfCycle
 
+	stopRelaySounds()
 	local isEvenOn = (halfCycle % 2) == 0
 	local cues = BusConfig.Audio.Cues
 	local scale = getCockpitScale()
-	if isEvenOn then
-		playOneShot(cues.BlinkerTick, anchors.Cockpit, scale, nil, nil)
-	elseif isValidSoundId(cues.BlinkerTock.SoundId) then
-		playOneShot(cues.BlinkerTock, anchors.Cockpit, scale, nil, nil)
-	else
-		playOneShot(cues.BlinkerTick, anchors.Cockpit, scale * 0.85, 0.90, nil)
+	local snd = if isEvenOn then relayTickSound else (relayTockSound or relayTickSound)
+	local cue = if isEvenOn then cues.BlinkerTick else cues.BlinkerTock
+	if snd and snd.Parent then
+		snd.Volume = cue.BaseVolume * scale
+		snd.PlaybackSpeed = lerp(cue.PitchMin, cue.PitchMax, math.random())
+		pcall(function()
+			snd:Play()
+		end)
 	end
 end
 
@@ -577,7 +644,7 @@ local function stepAudioFrame(rawDt: number)
 		lastAirBrakeTime = now
 		brakeStopArmed = false
 		brakedSinceArmed = false
-		playOneShot(cues.AirBrakeExhaust, anchors.Brake, getAirHissScale(), nil, exteriorGroup)
+		playOneShot(cues.AirBrakeExhaust, anchors.Brake, getAirHissScale(), nil, exteriorGroup, 0.07)
 	end
 end
 
@@ -640,7 +707,25 @@ function BusAudioController.Start()
 	end
 	started = true
 
-	exteriorGroup, cabinMuffleEq = BusAudioHelpers.EnsureExteriorSoundGroup()
+	exteriorGroup, cabinMuffleEq, tunnelReverb = BusAudioHelpers.EnsureExteriorSoundGroup()
+
+	local function registerAcousticZone(inst: Instance)
+		if inst:IsA("BasePart") and inst:GetAttribute("AcousticPreset") == "Tunnel" then
+			if not table.find(tunnelZones, inst) then
+				table.insert(tunnelZones, inst)
+			end
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("AcousticZone")) do
+		registerAcousticZone(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("AcousticZone"):Connect(registerAcousticZone)
+	CollectionService:GetInstanceRemovedSignal("AcousticZone"):Connect(function(inst: Instance)
+		local idx = table.find(tunnelZones, inst :: BasePart)
+		if idx then
+			table.remove(tunnelZones, idx)
+		end
+	end)
 
 	local existingBus = Workspace:FindFirstChild(BUS_MODEL_NAME)
 	if existingBus and existingBus:IsA("Model") then

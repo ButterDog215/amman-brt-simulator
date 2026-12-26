@@ -61,7 +61,13 @@ function BusAudioHelpers.ComputeEnginePitch(cue: AudioCueSpec, rpm: number, rpmN
 	return BusAudioHelpers.Lerp(cue.PitchMin, cue.PitchMax, rpmNorm)
 end
 
-function BusAudioHelpers.EnsureExteriorSoundGroup(): (SoundGroup, EqualizerSoundEffect)
+function BusAudioHelpers.IsPointInPartBounds(point: Vector3, zone: BasePart): boolean
+	local localPos = zone.CFrame:PointToObjectSpace(point)
+	local half = zone.Size * 0.5
+	return math.abs(localPos.X) <= half.X and math.abs(localPos.Y) <= half.Y and math.abs(localPos.Z) <= half.Z
+end
+
+function BusAudioHelpers.EnsureExteriorSoundGroup(): (SoundGroup, EqualizerSoundEffect, ReverbSoundEffect)
 	local groupName = BusConfig.Audio.ExteriorSoundGroupName
 	local existing = SoundService:FindFirstChild(groupName)
 	local group: SoundGroup
@@ -87,7 +93,24 @@ function BusAudioHelpers.EnsureExteriorSoundGroup(): (SoundGroup, EqualizerSound
 		eq.HighGain = 0
 		eq.Parent = group
 	end
-	return group, eq
+
+	local tunnelCfg = BusConfig.Audio.Mix.Tunnel
+	local existingRev = group:FindFirstChild("TunnelReverb")
+	local reverb: ReverbSoundEffect
+	if existingRev and existingRev:IsA("ReverbSoundEffect") then
+		reverb = existingRev
+	else
+		reverb = Instance.new("ReverbSoundEffect")
+		reverb.Name = "TunnelReverb"
+		reverb.Enabled = true
+		reverb.DryLevel = 0
+		reverb.WetLevel = tunnelCfg.DryWetLevel
+		reverb.DecayTime = tunnelCfg.DecayTime
+		reverb.Density = tunnelCfg.Density
+		reverb.Diffusion = tunnelCfg.Diffusion
+		reverb.Parent = group
+	end
+	return group, eq, reverb
 end
 
 function BusAudioHelpers.CreateLoopSound(
@@ -155,6 +178,10 @@ function BusAudioHelpers.CreatePreloadedCue(
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered
 	sound.RollOffMinDistance = cue.RollOffMinDistance
 	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if cue.PlaybackRegionMin ~= nil and cue.PlaybackRegionMax ~= nil and cue.PlaybackRegionMax > cue.PlaybackRegionMin then
+		sound.PlaybackRegionsEnabled = true
+		sound.PlaybackRegion = NumberRange.new(cue.PlaybackRegionMin, cue.PlaybackRegionMax)
+	end
 	if group then
 		sound.SoundGroup = group
 	end
@@ -168,7 +195,8 @@ function BusAudioHelpers.PlayOneShot(
 	parent: Attachment?,
 	volumeScale: number,
 	pitchOverride: number?,
-	group: SoundGroup?
+	group: SoundGroup?,
+	tailFadeSec: number?
 ): Sound?
 	if not parent or not BusAudioHelpers.IsValidSoundId(cue.SoundId) then
 		return nil
@@ -191,14 +219,14 @@ function BusAudioHelpers.PlayOneShot(
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered
 	sound.RollOffMinDistance = cue.RollOffMinDistance
 	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if cue.PlaybackRegionMin ~= nil and cue.PlaybackRegionMax ~= nil and cue.PlaybackRegionMax > cue.PlaybackRegionMin then
+		sound.PlaybackRegionsEnabled = true
+		sound.PlaybackRegion = NumberRange.new(cue.PlaybackRegionMin, cue.PlaybackRegionMax)
+	end
 	if group then
 		sound.SoundGroup = group
 	end
 	sound.Parent = parent
-
-	if cue.OnsetOffsetSec ~= nil and cue.OnsetOffsetSec > 0.005 then
-		sound.TimePosition = cue.OnsetOffsetSec
-	end
 
 	local ok = pcall(function()
 		sound:Play()
@@ -206,6 +234,16 @@ function BusAudioHelpers.PlayOneShot(
 	if not ok then
 		sound:Destroy()
 		return nil
+	end
+
+	if tailFadeSec ~= nil and tailFadeSec > 0 and cue.PlaybackRegionMin ~= nil and cue.PlaybackRegionMax ~= nil then
+		local regionDur = (cue.PlaybackRegionMax - cue.PlaybackRegionMin) / math.max(sound.PlaybackSpeed, 0.25)
+		local delaySec = math.max(0, regionDur - tailFadeSec)
+		task.delay(delaySec, function()
+			if sound.Parent and sound.IsPlaying then
+				BusAudioHelpers.FadeOutSound(sound, tailFadeSec, false)
+			end
+		end)
 	end
 
 	sound.Ended:Connect(function()

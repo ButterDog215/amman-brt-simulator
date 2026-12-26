@@ -10,6 +10,7 @@
 	  - Rounded urban speedbump test lane
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(script.Parent.GameConfig)
@@ -472,6 +473,125 @@ local function buildSpeedbumpTestLane(root: Folder, origin: Vector3)
 	end
 end
 
+local function buildAcousticTunnel(root: Folder, origin: Vector3)
+	local tunnelFolder = Instance.new("Folder")
+	tunnelFolder.Name = "AcousticTestTunnel_130m"
+	tunnelFolder.Parent = root
+
+	-- 130 m (~464 studs) long x 12 m (~43 studs) interior width x 5.5 m (~19.6 studs) interior clearance
+	-- Positioned along open south straightaway (Z = +92 m, X = -65 m .. +65 m) with 95 m open approaches at both ends
+	local len = m2s(130.0)
+	local innerW = m2s(12.0)
+	local innerH = m2s(5.5)
+	local wallT = m2s(0.65)
+	local roofT = m2s(0.75)
+	local centerX = origin.X
+	local centerZ = origin.Z + m2s(92.0)
+
+	-- Concrete sidewalls
+	for _, zSign in ipairs({ -1, 1 }) do
+		local wallZ = centerZ + zSign * (innerW / 2 + wallT / 2)
+		createPart(
+			if zSign == -1 then "TunnelWallNorth" else "TunnelWallSouth",
+			Vector3.new(len, innerH + roofT, wallT),
+			CFrame.new(centerX, origin.Y + (innerH + roofT) / 2, wallZ),
+			COLOR_CONCRETE,
+			Enum.Material.Concrete,
+			tunnelFolder,
+			true
+		)
+		-- Narrow raised concrete side curbs inside the tunnel
+		local curbW = m2s(0.55)
+		local curbH = m2s(0.22)
+		createPart(
+			if zSign == -1 then "TunnelCurbNorth" else "TunnelCurbSouth",
+			Vector3.new(len, curbH, curbW),
+			CFrame.new(centerX, origin.Y + curbH / 2, centerZ + zSign * (innerW / 2 - curbW / 2)),
+			COLOR_LIMESTONE,
+			Enum.Material.Concrete,
+			tunnelFolder,
+			true
+		)
+	end
+
+	-- Concrete roof slab
+	createPart(
+		"TunnelRoof",
+		Vector3.new(len, roofT, innerW + wallT * 2),
+		CFrame.new(centerX, origin.Y + innerH + roofT / 2, centerZ),
+		COLOR_CONCRETE,
+		Enum.Material.Concrete,
+		tunnelFolder,
+		true
+	)
+
+	-- Portal entrance & exit frames at X = -65 m and X = +65 m
+	local portalDepth = m2s(1.1)
+	local portalTopH = m2s(1.3)
+	for _, xSign in ipairs({ -1, 1 }) do
+		local px = centerX + xSign * (len / 2)
+		local tag = if xSign == -1 then "West" else "East"
+		createPart(
+			`PortalHeader_{tag}`,
+			Vector3.new(portalDepth, portalTopH, innerW + wallT * 2 + m2s(0.6)),
+			CFrame.new(px, origin.Y + innerH + portalTopH / 2, centerZ),
+			COLOR_LIMESTONE,
+			Enum.Material.Concrete,
+			tunnelFolder,
+			true
+		)
+		createPart(
+			`PortalCrimsonBand_{tag}`,
+			Vector3.new(portalDepth + 0.08, m2s(0.24), innerW + wallT * 2 + m2s(0.64)),
+			CFrame.new(px, origin.Y + innerH + m2s(0.18), centerZ),
+			COLOR_BRT_CRIMSON,
+			Enum.Material.SmoothPlastic,
+			tunnelFolder,
+			false
+		)
+	end
+
+	-- Evenly spaced overhead warm-white LED ceiling light strips (10 fixtures along 130 m)
+	local warmLed = Color3.fromRGB(255, 244, 218)
+	local lightCount = 10
+	for i = 1, lightCount do
+		local lx = centerX - len / 2 + (i - 0.5) * (len / lightCount)
+		local strip = createPart(
+			`TunnelLedStrip_{i}`,
+			Vector3.new(m2s(3.2), 0.14, m2s(0.36)),
+			CFrame.new(lx, origin.Y + innerH - 0.07, centerZ),
+			warmLed,
+			Enum.Material.Neon,
+			tunnelFolder,
+			false
+		)
+		if i % 2 == 1 then
+			local pl = Instance.new("PointLight")
+			pl.Color = warmLed
+			pl.Brightness = 1.15
+			pl.Range = m2s(16.0)
+			pl.Shadows = false
+			pl.Parent = strip
+		end
+	end
+
+	-- Invisible non-collidable AcousticZone spanning tunnel interior
+	local zone = createPart(
+		"TunnelAcousticZone",
+		Vector3.new(len, innerH, innerW),
+		CFrame.new(centerX, origin.Y + innerH / 2, centerZ),
+		COLOR_CONCRETE,
+		Enum.Material.SmoothPlastic,
+		tunnelFolder,
+		false
+	)
+	zone.Transparency = 1
+	zone.CanQuery = true
+	zone.CastShadow = false
+	zone:SetAttribute("AcousticPreset", "Tunnel")
+	CollectionService:AddTag(zone, "AcousticZone")
+end
+
 function TestPadBuilder.Build(): Folder?
 	if not GameConfig.UseFlatTestPad then
 		return nil
@@ -493,6 +613,7 @@ function TestPadBuilder.Build(): Folder?
 	buildGradeOverpass(root, origin)
 	buildTurningCircle(root, origin)
 	buildSpeedbumpTestLane(root, origin)
+	buildAcousticTunnel(root, origin)
 
 	return root
 end
