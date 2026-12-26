@@ -581,9 +581,13 @@ local function stepAudioFrame(rawDt: number)
 	end
 	if loops.EngineCruise then
 		local cruiseBell = BusAudioHelpers.EqualPowerBell(smoothedRpm, mix.EngineCruisePeakRpm, mix.EngineCruiseBandRpm)
+		local speedPresence = math.clamp(speedKmh / math.max(mix.CruiseSpeedFillFullKmh, 1), 0, 1)
+		local cruiseEnv = math.max(cruiseBell, speedPresence * 0.78)
 		local cruiseCabScale = if inCabinPov then mix.InteriorCruiseEngineScale else 1.0
-		local cruiseLoadPresence = 0.28 + 0.72 * BusAudioHelpers.EqualPowerFadeIn(smoothedLoad)
-		local cruiseVol = cruiseBell * cruiseLoadPresence * BusAudioHelpers.EqualPowerFadeOut(loadDrive * 0.45) * shiftDip * cruiseCabScale
+		-- Keep >=74% overrun floor when coasting at speed with 0% throttle (zero volume hole)
+		local overrunFloor = mix.CruiseOverrunFloor
+		local cruiseLoadPresence = overrunFloor + (1 - overrunFloor) * BusAudioHelpers.EqualPowerFadeIn(smoothedLoad)
+		local cruiseVol = cruiseEnv * cruiseLoadPresence * BusAudioHelpers.EqualPowerFadeOut(loadDrive * 0.42) * shiftDip * cruiseCabScale
 		loops.EngineCruise.Volume = cues.EngineCruise.BaseVolume * cruiseVol
 		loops.EngineCruise.PlaybackSpeed = computeEnginePitch(cues.EngineCruise, smoothedRpm, rpmNorm)
 	end
@@ -600,12 +604,14 @@ local function stepAudioFrame(rawDt: number)
 		loops.TurboSpool.PlaybackSpeed = lerp(cues.TurboSpool.PitchMin, cues.TurboSpool.PitchMax, smoothedLoad * 0.6 + rpmNorm * 0.4)
 	end
 
-	-- 3. ZF Transmission / Decel Retarder Whine (subtle ~10-15%)
+	-- 3. Speed-Driven ZF Transmission / Coasting Driveline Hum (15-80 km/h, >=68% coast floor)
 	if loops.TransWhine then
-		local speedNorm = math.clamp(speedKmh / math.max(BusConfig.Chassis.GovernorKmh, 1), 0, 1)
-		local isDeceling = (prevSpeedKmh - speedKmh) > (0.4 * dt) or brakePressure > 0.08
-		local decelBoost = if isDeceling then (0.45 + 0.55 * brakePressure) else (0.18 + 0.22 * smoothedLoad)
-		loops.TransWhine.Volume = cues.TransWhine.BaseVolume * speedNorm * decelBoost * (1 - 0.50 * shiftPulse)
+		local startKmh = mix.TransWhineStartKmh
+		local speedNorm = math.clamp((speedKmh - startKmh) / math.max(BusConfig.Chassis.GovernorKmh - startKmh, 1), 0, 1)
+		local whineDrive = mix.TransWhineCoastFloor
+			+ mix.TransWhineThrottleBoost * smoothedLoad
+			+ mix.TransWhineBrakeBoost * brakePressure
+		loops.TransWhine.Volume = cues.TransWhine.BaseVolume * speedNorm * math.min(whineDrive, 1.15) * (1 - 0.45 * shiftPulse)
 		loops.TransWhine.PlaybackSpeed = lerp(cues.TransWhine.PitchMin, cues.TransWhine.PitchMax, speedNorm)
 	end
 	prevSpeedKmh = speedKmh
