@@ -49,9 +49,9 @@ $whiteBrush = [System.Drawing.Brushes]::White
 $clearBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::Transparent)
 
 # ==============================================================================
-# FIX 1: decal_amman_brt_crest.png (1800 x 600 px — Exact 3.0 : 1 Aspect Ratio!)
-#   Right: True 1:1 Square Amman Municipality Crest (520 x 520, x=1220..1740, y=40..560)
-#   Left:  Heavy Bold Stacked RTL "الباص" (235 px) over "سريع التردد" (125 px)
+# FIX 2: decal_amman_brt_crest.png (1800 x 600 px — Official Amman Municipality Crest)
+#   Left:  Extra-heavy bold "الباص" (260 px) over "سريع التردد" (140 px)
+#   Right: True 1:1 520x520 square with curved valleys, cubic houses & edge-breaking "عمّان"
 # ==============================================================================
 $bmp, $g = New-Canvas 1800 600
 
@@ -59,45 +59,58 @@ $sqX = 1220; $sqY = 40; $sqS = 520
 $g.FillRectangle($whiteBrush, $sqX, $sqY, $sqS, $sqS)
 
 $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
-$hillPen1 = New-Object System.Drawing.Pen([System.Drawing.Color]::Transparent, 24)
-$hillPen2 = New-Object System.Drawing.Pen([System.Drawing.Color]::Transparent, 18)
+$hillPenBold = New-Object System.Drawing.Pen([System.Drawing.Color]::Transparent, 28)
+$hillPenMed  = New-Object System.Drawing.Pen([System.Drawing.Color]::Transparent, 22)
 
-# Stepped orthogonal rectangular rooftop silhouettes along very top edge (y=40) — ZERO triangles!
+# Top Skyline Edge (y=40..95): stepped flat-roofed cubic building sky notches
 foreach ($topBox in @(
-    @(0, 42, 62), @(42, 34, 34), @(148, 52, 42), @(200, 32, 22),
-    @(322, 58, 46), @(380, 32, 26), @(462, 58, 66)
+    @(0, 44, 52), @(44, 30, 28), @(138, 48, 38), @(186, 28, 20),
+    @(312, 54, 44), @(366, 28, 22), @(456, 64, 56)
 )) {
     $g.FillRectangle($clearBrush, ($sqX + $topBox[0]), $sqY, $topBox[1], $topBox[2])
 }
 
-# 3 sweeping curved hill ribbon cutouts in upper 56% (y=40..330)
-$g.DrawBezier($hillPen2, ($sqX - 10), ($sqY + 185), ($sqX + 100), ($sqY + 86),  ($sqX + 230), ($sqY + 94),  ($sqX + 345), ($sqY + 204))
-$g.DrawBezier($hillPen2, ($sqX + 185), ($sqY + 195), ($sqX + 305), ($sqY + 80), ($sqX + 430), ($sqY + 92),  ($sqX + 532), ($sqY + 192))
-# Bold foreground hill arch sweeping from (1235, 300) peaking at (1450, 225) down to (1725, 290)
-$g.DrawBezier($hillPen1, ($sqX - 10), ($sqY + 272), ($sqX + 125), ($sqY + 150), ($sqX + 385), ($sqY + 152), ($sqX + 532), ($sqY + 265))
-
-# Stepped cubic rectangular limestone houses along the foreground hill crest (14-22 px wide, strictly orthogonal!)
-foreach ($hb in @(
-    @(64, 120, 22, 18), @(92, 106, 18, 22), @(116, 114, 20, 16),
-    @(186, 198, 22, 18), @(214, 186, 20, 22), @(240, 182, 22, 20), @(268, 190, 18, 18), @(292, 198, 20, 16),
-    @(346, 112, 22, 18), @(374, 102, 18, 22), @(398, 118, 20, 16)
-)) {
-    $g.FillRectangle($clearBrush, ($sqX + $hb[0]), ($sqY + $hb[1]), $hb[2], $hb[3])
+# Upper-Left Curved Valley Cutout (x=1245..1545, y=105..205) + 4 flat-roofed notches
+$g.DrawBezier($hillPenMed, 1245, 168, 1340, 122, 1445, 136, 1538, 196)
+foreach ($ulb in @(@(1278, 118, 24, 22), @(1312, 108, 20, 24), @(1356, 112, 22, 20), @(1406, 122, 22, 20))) {
+    $g.FillRectangle($clearBrush, $ulb[0], $ulb[1], $ulb[2], $ulb[3])
 }
 
-# Lower 44% (y=330..560): Heavy connected RTL "عمّان" (165 px) breaking cleanly into bottom crimson edge!
-$fCrest = New-Object System.Drawing.Font("Segoe UI", 165, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-$g.DrawString($AR_AMMAN, $fCrest, $clearBrush, (New-Object System.Drawing.RectangleF(1240, 336, 480, 240)), (Make-RTLFormat))
+# Upper-Right Steep Diagonal Valley Cutout (x=1495..1740, y=95..225) + 3 stair-like cubic notches
+$urWedge = [System.Drawing.PointF[]]@(
+    (New-Object System.Drawing.PointF(1742, 118)),
+    (New-Object System.Drawing.PointF(1742, 148)),
+    (New-Object System.Drawing.PointF(1512, 228)),
+    (New-Object System.Drawing.PointF(1498, 208))
+)
+$g.FillPolygon($clearBrush, $urWedge)
+foreach ($urb in @(@(1665, 106, 24, 26), @(1612, 132, 26, 26), @(1558, 160, 24, 26))) {
+    $g.FillRectangle($clearBrush, $urb[0], $urb[1], $urb[2], $urb[3])
+}
 
-$hillPen1.Dispose(); $hillPen2.Dispose()
+# Signature Bold Foreground Hill Arch (28 px thick: (1245,315) -> (1455,245) -> (1710,305))
+$g.DrawBezier($hillPenBold, 1242, 316, 1360, 232, 1560, 232, 1714, 306)
+# 6 chunky stepped orthogonal rectangular cubic house blocks along foreground hill arch (ZERO triangles!)
+foreach ($fb in @(
+    @(1296, 250, 24, 28), @(1332, 230, 28, 32), @(1374, 218, 26, 36),
+    @(1416, 214, 30, 34), @(1464, 216, 26, 32), @(1508, 226, 28, 30)
+)) {
+    $g.FillRectangle($clearBrush, $fb[0], $fb[1], $fb[2], $fb[3])
+}
+
+# HUGE Bold Edge-Breaking "عمّان" Cutout (194 px bold Arabic fitting cleanly inside 520px square while breaking bottom y=560)
+$fCrest = New-Object System.Drawing.Font("Segoe UI", 194, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$g.DrawString($AR_AMMAN, $fCrest, $clearBrush, (New-Object System.Drawing.RectangleF(1220, 366, 524, 224)), (Make-RTLFormat))
+
+$hillPenBold.Dispose(); $hillPenMed.Dispose()
 $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceOver
 
-# Left Side (x=40..1170): Heavy Bold Stacked RTL "الباص" (235 px) over "سريع التردد" (125 px)
-$fTop = New-Object System.Drawing.Font("Segoe UI", 235, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-$fBot = New-Object System.Drawing.Font("Segoe UI", 125, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+# Left Side (x=20..1165): Extra-heavy bold "الباص" (260 px) over "سريع التردد" (140 px)
+$fTop = New-Object System.Drawing.Font("Segoe UI", 260, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$fBot = New-Object System.Drawing.Font("Segoe UI", 140, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
 $sfRight = Make-RTLFormat ([System.Drawing.StringAlignment]::Near)
-$g.DrawString($AR_ALBAS, $fTop, $whiteBrush, (New-Object System.Drawing.RectangleF(40, 42, 1125, 285)), $sfRight)
-$g.DrawString($AR_SARE3, $fBot, $whiteBrush, (New-Object System.Drawing.RectangleF(40, 345, 1125, 195)), $sfRight)
+$g.DrawString($AR_ALBAS, $fTop, $whiteBrush, (New-Object System.Drawing.RectangleF(20, 22, 1135, 312)), $sfRight)
+$g.DrawString($AR_SARE3, $fBot, $whiteBrush, (New-Object System.Drawing.RectangleF(20, 355, 1135, 200)), $sfRight)
 Save-Canvas $bmp $g "decal_amman_brt_crest.png"
 
 # ==============================================================================
@@ -142,12 +155,12 @@ $g.DrawString("autobus", $fAut, $whiteBrush, (New-Object System.Drawing.Rectangl
 Save-Canvas $bmp $g "decal_gursel_autobus.png"
 
 # ==============================================================================
-# FIX 3: Continuous, Crisp Vector-Traced Amman Skyline (4096 x 1024 px)
-#   Mapped linearly to Y = +1.05 .. +5.76 m (span 4.71 m), Z = 0.30 .. 1.54 m (span 1.24 m)
+# FIX 3: Exact Coordinate-Traced Amman Skyline (4096 x 1024 px)
+#   Mapped linearly to Y = +1.05 .. +5.78 m (span 4.73 m), Z = 0.30 .. 1.54 m (span 1.24 m)
 # ==============================================================================
 function Build-TracedAmmanSkyline([string]$fileName, [bool]$isCurb) {
     $W = 4096; $H = 1024
-    $yMin = 1.05; $yMax = 5.76
+    $yMin = 1.05; $yMax = 5.78
     $zMin = 0.30; $zMax = 1.54
     $bmp, $g = New-Canvas $W $H
 
@@ -183,103 +196,103 @@ function Build-TracedAmmanSkyline([string]$fileName, [bool]$isCurb) {
         $ny = -$dz / $len * ($thickM * 0.5)
         $nz =  $dy / $len * ($thickM * 0.5)
         FillWorldPoly @(
-            @(($y1 + $ny), ($z1 + $nz)),
-            @(($y2 + $ny), ($z2 + $nz)),
-            @(($y2 - $ny), ($z2 - $nz)),
-            @(($y1 - $ny), ($z1 - $nz))
+            @(($y1 + $ny), ($z1 + $nz)), @(($y2 + $ny), ($z2 + $nz)),
+            @(($y2 - $ny), ($z2 - $nz)), @(($y1 - $ny), ($z1 - $nz))
         )
     }
 
-    # 1. Continuous Lower Connecting Ribbon & BRT Pavilion (Y = 1.05 .. 1.76 m)
-    FillWorldPoly @(@(1.05, 0.412), @(1.28, 0.412), @(1.76, 0.420), @(1.76, 0.460), @(1.28, 0.438), @(1.05, 0.438))
-    # BRT Pavilion pitched trapezoid canopy roof
-    FillWorldPoly @(@(1.22, 0.59), @(1.49, 0.67), @(1.74, 0.59), @(1.70, 0.56), @(1.26, 0.56))
-    # 3 crisp vertical white pillars (0.035 m wide at Y = 1.31, 1.46, 1.62)
-    foreach ($py in @(1.31, 1.46, 1.62)) {
-        FillWorldRect ($py - 0.0175) ($py + 0.0175) 0.425 0.575
+    # 1. Lower Continuous Horizontal Stripe & Pavilion Base (Y = 1.05 .. 1.78)
+    FillWorldRect 1.05 1.26 0.415 0.440
+    FillWorldPoly @(@(1.26, 0.415), @(1.76, 0.415), @(1.76, 0.445), @(1.26, 0.445))
+    # BRT Shelter Pavilion: low-pitched triangular gable roof + 3 straight vertical pillars + diagonal right strut
+    FillWorldPoly @(@(1.18, 0.575), @(1.46, 0.665), @(1.73, 0.585), @(1.71, 0.560), @(1.20, 0.560))
+    foreach ($py in @(1.265, 1.430, 1.595)) {
+        FillWorldRect ($py - 0.018) ($py + 0.018) 0.440 0.565
     }
+    DrawWorldBeam 1.61 0.56 1.72 0.47 0.024
 
-    # 2. King Abdullah Mosque Dome + Twin Spires (Y = 1.64 .. 2.28 m)
-    # Solid continuous white mosque body sloping cleanly down to Z=0.34 beside front of rear arch!
-    FillWorldPoly @(@(1.64, 0.42), @(2.08, 0.34), @(2.26, 0.34), @(2.26, 0.64), @(1.70, 0.64), @(1.64, 0.48))
-    # Broad smooth hemispherical mosque dome (center 1.91, 0.62, rx=0.21, rz=0.26 -> peaks at Z=0.88)
+    # 2. King Abdullah Mosque (Wide Shallow Dome + Twin Minarets Touching Beltline Z=1.20, Y = 1.66 .. 2.28)
+    FillWorldPoly @(
+        @(1.66, 0.415), @(1.76, 0.415), @(2.10, 0.405), @(2.15, 0.320), @(2.28, 0.320),
+        @(2.28, 0.720), @(1.77, 0.720), @(1.74, 0.620), @(1.66, 0.540)
+    )
+    # Wide Shallow Mosque Dome (center 1.94, 0.71, rx=0.175, rz=0.155 -> peaks at Z=0.865)
     $mDome = @()
-    for ($k = 0; $k -le 32; $k++) {
-        $ang = [Math]::PI * ($k / 32.0)
-        $mDome += ,@( (1.91 - 0.21 * [Math]::Cos($ang)), (0.62 + 0.26 * [Math]::Sin($ang)) )
+    for ($k = 0; $k -le 36; $k++) {
+        $ang = [Math]::PI * ($k / 36.0)
+        $mDome += ,@( (1.94 - 0.175 * [Math]::Cos($ang)), (0.71 + 0.155 * [Math]::Sin($ang)) )
     }
     FillWorldPoly $mDome
-    # Tiny 0.03 m finial needle
-    FillWorldPoly @(@(1.902, 0.87), @(1.918, 0.87), @(1.910, 0.915))
-    # Secondary pointed dome/spire (Y = 2.09..2.16, peaking at Z = 0.98)
-    FillWorldPoly @(@(2.06, 0.58), @(2.17, 0.58), @(2.155, 0.86), @(2.125, 0.98), @(2.09, 0.86))
-    # Tall capped minaret spire (Y = 2.18..2.24 rising to Z = 1.15, balcony cap 2.155..2.265, finial 1.17)
-    FillWorldRect 2.180 2.240 0.34 1.15
-    FillWorldRect 2.155 2.265 1.09 1.14
-    FillWorldPoly @(@(2.19, 1.14), @(2.23, 1.14), @(2.21, 1.175))
+    # Thin vertical needle finial Z = 0.865..0.905
+    FillWorldRect 1.934 1.946 0.860 0.905
+    # Inner Pointed Turret (Y = 2.08..2.16, balcony 0.93..0.96, conical spire peaking at 2.12, 1.03)
+    FillWorldRect 2.095 2.145 0.72 0.935
+    FillWorldRect 2.070 2.170 0.930 0.960
+    FillWorldPoly @(@(2.085, 0.955), @(2.155, 0.955), @(2.120, 1.030))
+    # Tall Beltline Minaret (Y = 2.18..2.29, gallery 1.11..1.165, cap touching Z=1.200!)
+    FillWorldRect 2.200 2.270 0.320 1.115
+    FillWorldRect 2.170 2.300 1.110 1.165
+    FillWorldRect 2.190 2.280 1.160 1.200
 
-    # 3. Abdoun Cable-Stayed Bridge + Leaning Y-Pylon + Central Amphitheater Dome (Y = 2.68 .. 4.35 m)
-    # Upper bridge mast tip above rear wheel arch
-    FillWorldPoly @(@(2.72, 1.02), @(2.82, 1.10), @(2.88, 1.06), @(2.80, 0.96))
-    # Crisp straight white stay-cable fan (0.016 m thick strokes)
-    DrawWorldBeam 2.82 1.07 3.48 0.60 0.016
-    DrawWorldBeam 2.82 1.07 3.36 0.56 0.016
-    DrawWorldBeam 2.82 1.07 3.24 0.54 0.016
-    DrawWorldBeam 3.16 0.56 3.54 1.16 0.016
-    DrawWorldBeam 3.28 0.66 3.54 1.16 0.016
-    DrawWorldBeam 3.40 0.78 3.54 1.16 0.016
-    DrawWorldBeam 3.64 1.12 4.38 0.88 0.016
-    DrawWorldBeam 3.64 1.12 4.38 0.96 0.016
-    DrawWorldBeam 3.64 1.12 4.38 1.04 0.016
+    # 3. Abdoun Cable-Stayed Bridge + Bold Leaning Y-Pylon + Central Hill Dome (Y = 2.68 .. 4.38)
+    # Left Mast Peak poking above top-rear of rear wheel arch
+    FillWorldPoly @(@(2.64, 0.94), @(2.78, 1.09), @(2.86, 1.06), @(2.75, 0.90))
+    # Crisp Straight White Stay-Cable Criss-Cross Lattice (0.015 m strokes)
+    DrawWorldBeam 2.81 1.07 3.50 0.56 0.015
+    DrawWorldBeam 2.76 1.01 3.34 0.56 0.015
+    DrawWorldBeam 3.48 1.11 3.18 0.56 0.015
+    DrawWorldBeam 3.54 0.98 3.31 0.56 0.015
+    DrawWorldBeam 3.60 0.84 3.44 0.56 0.015
+    # Horizontal Bridge Deck Strip tying all cable bases together
+    FillWorldPoly @(@(3.20, 0.530), @(3.68, 0.540), @(3.68, 0.565), @(3.20, 0.555))
+    # Right-Side Fan Cables (from Main Tower Top to Right Pylon)
+    DrawWorldBeam 3.58 1.19 4.35 0.90 0.015
+    DrawWorldBeam 3.63 1.07 4.32 0.82 0.015
+    DrawWorldBeam 3.68 0.95 4.30 0.75 0.015
 
-    # Thick leaning Y-pylon arms dipping all the way down to Z_skirt_safe + 0.015!
-    DrawWorldBeam 3.50 1.16 3.86 0.35 0.100
-    DrawWorldBeam 4.36 1.14 4.08 0.36 0.090
+    # Main Left Leaning Pylon Arm (Starts Flush at Z=1.20 Beltline down to Z=0.335!)
+    FillWorldPoly @(@(3.43, 1.200), @(3.55, 1.200), @(3.94, 0.335), @(3.82, 0.335))
+    # Right Leaning Pylon Arm (converging toward left arm at bottom skirt Z=0.345)
+    FillWorldPoly @(@(4.31, 1.135), @(4.40, 1.110), @(4.13, 0.345), @(4.03, 0.345))
 
-    # Solid continuous white central amphitheater/dome mass fused solidly between Y-pylon arms
-    $cDome = @(@(3.74, 0.46), @(4.26, 0.48))
-    for ($k = 0; $k -le 24; $k++) {
-        $ang = [Math]::PI * ($k / 24.0)
-        $cDome += ,@( (4.00 + 0.26 * [Math]::Cos($ang)), (0.72 + 0.33 * [Math]::Pow([Math]::Sin($ang), 0.75)) )
-    }
-    FillWorldPoly $cDome
+    # Solid Central Rounded Amphitheater / Citadel Hill Mass (Y = 3.74..4.30, Z = 0.46..1.04)
+    FillWorldPoly @(
+        @(3.74, 0.45), @(4.30, 0.47), @(4.26, 0.92), @(4.22, 1.01),
+        @(4.04, 1.04), @(3.84, 0.98), @(3.82, 0.88), @(3.76, 0.88)
+    )
 
-    # Continuous sweeping white bottom deck line keeping crisp 0.09-0.11 m crimson skirt margin!
-    FillWorldPoly @(@(3.22, 0.43), @(3.75, 0.45), @(4.40, 0.48), @(5.68, 0.52), @(5.68, 0.58), @(4.40, 0.54), @(3.75, 0.51), @(3.22, 0.49))
+    # Sweeping Continuous Lower White Cityscape Ribbon (clean 0.09-0.11 m crimson skirt margin!)
+    FillWorldPoly @(
+        @(3.22, 0.435), @(3.76, 0.450), @(4.42, 0.480), @(5.66, 0.545),
+        @(5.66, 0.620), @(4.42, 0.560), @(3.76, 0.520), @(3.22, 0.500)
+    )
 
-    # 4. Citadel Twin Pillars + Slender Tower + Curved Abdali Skyscraper + Sharp Rear Tail (Y = 4.35 .. 5.74 m)
-    # Solid continuous white cityscape base across louver zone (Z = 0.49..1.06, rising smoothly along skirt margin)
-    FillWorldPoly @(@(4.35, 0.485), @(5.58, 0.525), @(5.58, 1.06), @(4.35, 1.06))
-
-    # Twin Citadel / Temple of Hercules Columns (4.47..4.58 & 4.74..4.85) + Tilted Stone Lintel
-    FillWorldRect 4.47 4.58 0.94 1.44
-    FillWorldRect 4.74 4.85 0.94 1.48
-    FillWorldPoly @(@(4.44, 1.42), @(4.88, 1.49), @(4.88, 1.41), @(4.44, 1.35))
-
-    # Slender Mid-Rear Tower (Y = 4.95..5.09, Z = 1.32 w/ smooth rounded top)
-    FillWorldRect 4.95 5.09 0.90 1.26
+    # 4. Citadel Twin Columns + Slender Tower + Curved Abdali Sail Skyscraper + Sharp Rear Tail (Y = 4.35 .. 5.76)
+    FillWorldPoly @(@(4.35, 0.480), @(5.64, 0.545), @(5.64, 1.020), @(4.35, 1.020))
+    # Twin Citadel / Temple of Hercules Columns + Tilted Thick Stone Lintel
+    FillWorldRect 4.53 4.63 0.98 1.435
+    FillWorldRect 4.78 4.88 0.98 1.475
+    FillWorldPoly @(@(4.50, 1.445), @(4.91, 1.505), @(4.91, 1.420), @(4.50, 1.365))
+    # Slender Mid-Rear Tower (Y = 5.00..5.12, Z = 1.35 w/ smooth beveled/rounded top)
+    FillWorldRect 5.00 5.12 0.98 1.29
     $slCap = @()
     for ($k = 0; $k -le 10; $k++) {
         $ang = [Math]::PI * ($k / 10.0)
-        $slCap += ,@( (5.02 - 0.07 * [Math]::Cos($ang)), (1.26 + 0.062 * [Math]::Sin($ang)) )
+        $slCap += ,@( (5.06 - 0.06 * [Math]::Cos($ang)), (1.29 + 0.06 * [Math]::Sin($ang)) )
     }
     FillWorldPoly $slCap
-
-    # Curved Abdali Sail Skyscraper (Y = 5.17..5.54, straight vertical front Z=0.52..1.44, smooth convex quarter-ellipse crown!)
-    $sail = @(@(5.17, 0.52), @(5.54, 0.53), @(5.54, 1.15))
-    for ($k = 0; $k -le 18; $k++) {
-        $ang = ([Math]::PI * 0.5) * ($k / 18.0)  # 0 at (5.54, 1.15) -> pi/2 at (5.17, 1.44)
-        $yy = 5.17 + 0.37 * [Math]::Cos($ang)
-        $zz = 1.15 + 0.29 * [Math]::Sin($ang)
-        $sail += ,@($yy, $zz)
+    # Curved Abdali Sail Skyscraper (Y = 5.22..5.56, Z=1.45 forward -> smooth quarter-ellipse down to 1.12!)
+    $sail = @(@(5.22, 0.53), @(5.56, 0.54), @(5.56, 1.12))
+    for ($k = 0; $k -le 24; $k++) {
+        $ang = ([Math]::PI * 0.5) * ($k / 24.0)
+        $sail += ,@( (5.22 + 0.34 * [Math]::Cos($ang)), (1.12 + 0.33 * [Math]::Sin($ang)) )
     }
     FillWorldPoly $sail
-
-    # Sleek Diagonal Rear Tail Fin (Y = 5.54..5.74, Z = 0.53..0.80)
-    FillWorldPoly @(@(5.54, 0.53), @(5.74, 0.80), @(5.54, 0.80))
+    # Sharp Diagonal Rear Tail Fin (Y = 5.56..5.76, Z = 0.54..0.88)
+    FillWorldPoly @(@(5.56, 0.540), @(5.76, 0.880), @(5.56, 0.850))
 
     # ==========================================================================
-    # 5. Clean Alpha = 0 Cutouts (Applied LAST via SourceCopy!)
+    # Step B — Punch Clean Transparent Alpha Cutouts (SourceCopy, alpha = 0)
     # ==========================================================================
     $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
 
@@ -291,11 +304,11 @@ function Build-TracedAmmanSkyline([string]$fileName, [bool]$isCurb) {
     }
 
     # Crisp crimson vertical slots between Citadel columns, slender tower & Abdali tower
-    ClearWorldRect 4.58 4.74 0.94 1.38
-    ClearWorldRect 4.85 4.95 1.06 1.48
-    ClearWorldRect 5.09 5.17 1.06 1.48
-    # Small clean crimson trapezoid cutout between the two lower Y-pylon legs (Y=3.90..4.04, Z=0.35..0.46)
-    ClearWorldRect 3.90 4.04 0.33 0.455
+    ClearWorldRect 4.63 4.78 0.98 1.39
+    ClearWorldRect 4.88 5.00 1.02 1.48
+    ClearWorldRect 5.12 5.22 1.02 1.48
+    # Inverted-trapezoid crimson cutout between lower Y-pylon legs (Y=3.91..4.05, Z=0.34..0.455)
+    ClearWorldRect 3.91 4.05 0.32 0.455
 
     # Circular rear wheel arch cutout (Y=2.68, Z=0.48, R=0.56 m) + vertical drop below Z=0.48
     $archCut = New-Object System.Collections.Generic.List[System.Drawing.PointF]
@@ -335,7 +348,7 @@ function Build-TracedAmmanSkyline([string]$fileName, [bool]$isCurb) {
         }
     }
 
-    # Strict alpha=0 clip below Z_skirt_safe(y) and past Y = +5.75 m
+    # Strict alpha=0 clip below Z_skirt_safe(y) and past Y = +5.77 m
     $zsMin = ZSkirtSafe $yMin; $zsMid = ZSkirtSafe 3.23; $zsMax = ZSkirtSafe $yMax
     $slopeCut = New-Object System.Collections.Generic.List[System.Drawing.PointF]
     foreach ($pt in @(
@@ -346,7 +359,7 @@ function Build-TracedAmmanSkyline([string]$fileName, [bool]$isCurb) {
         $slopeCut.Add((New-Object System.Drawing.PointF($p[0], $p[1])))
     }
     $g.FillPolygon($clearBrush, $slopeCut.ToArray())
-    ClearWorldRect 5.75 ($yMax + 0.2) ($zMin - 0.1) ($zMax + 0.1)
+    ClearWorldRect 5.77 ($yMax + 0.2) ($zMin - 0.1) ($zMax + 0.1)
 
     Save-Canvas $bmp $g $fileName
 }
@@ -354,4 +367,4 @@ function Build-TracedAmmanSkyline([string]$fileName, [bool]$isCurb) {
 Build-TracedAmmanSkyline "decal_skyline_driver.png" $false
 Build-TracedAmmanSkyline "decal_skyline_curb.png"   $true
 
-Write-Host "ALL PASS 8d BRANDING PNG TEXTURES GENERATED!"
+Write-Host "ALL PASS 8e BRANDING PNG TEXTURES GENERATED!"
