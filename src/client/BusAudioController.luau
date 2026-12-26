@@ -1,27 +1,25 @@
 --!strict
 --[[
 	BusAudioController.luau
-	Physics-driven 60 FPS multi-layer 3D spatial Otokar Kent C audio engine.
-	- Binds to BusChassisBuilder spatial Attachments on ChassisRoot
-	- Reads swap-ready sound slots & mixing curves from BusConfig.Audio
-	- Safely guards empty/unloaded SoundIds so missing assets never error or spam warnings
-	- Drives 7 spatial layers + dynamic Interior (DriverPOV) vs. Exterior SoundGroup EQ
+	Physics-driven 60 FPS multi-layer 3D spatial King Long XMQ6127AGW audio engine.
+	- Binds safely to BusChassisBuilder spatial Attachments once ChassisRoot + all 7 anchors replicate
+	- Reads swap-ready sound slots & quiet-cabin mixing curves from BusConfig.Audio
+	- Drives FFT-calibrated idle/cruise/load loops, subtle ZF whine, hollow pothole thuds,
+	  full-stop-only pneumatic brake exhaust, split front (no-beep) vs. mid (beep) doors,
+	  ECAS kneel air cues, cockpit clicks/blinker relay, and dynamic Interior/Exterior EQ
 ]]
 
-local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BusConfig = require(Shared:WaitForChild("BusConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
+local BusAudioHelpers = require(script.Parent:WaitForChild("BusAudioHelpers"))
 local ChassisDriveController = require(script.Parent:WaitForChild("ChassisDriveController"))
 
-type AudioCueSpec = BusConfig.AudioCueSpec
 type BusStateSnapshot = Remotes.BusStateSnapshot
 type CameraModeId = BusConfig.CameraModeId
 
@@ -63,7 +61,8 @@ local isSeated = false
 local cameraMode: CameraModeId = BusConfig.Camera.DefaultMode
 local latestState: BusStateSnapshot? = nil
 
-local peakBrakePressure = 0
+local brakeStopArmed = false
+local brakedSinceArmed = false
 local lastAirBrakeTime = 0
 local lastClankTime = 0
 local lastSwitchClickTime = 0
@@ -74,64 +73,21 @@ local kneelStateConn: RBXScriptConnection? = nil
 local activeKneelSound: Sound? = nil
 local started = false
 
-local function isValidSoundId(soundId: string?): boolean
-	if typeof(soundId) ~= "string" then
-		return false
-	end
-	return soundId ~= "" and soundId ~= "rbxassetid://0"
-end
-
-local function lerp(a: number, b: number, t: number): number
-	return a + (b - a) * math.clamp(t, 0, 1)
-end
-
-local function computeEnginePitch(cue: AudioCueSpec, rpm: number, rpmNorm: number): number
-	if cue.BaseRpm ~= nil and cue.BaseRpm > 0 then
-		return math.clamp(rpm / cue.BaseRpm, cue.PitchMin, cue.PitchMax)
-	end
-	return lerp(cue.PitchMin, cue.PitchMax, rpmNorm)
-end
-
-local function ensureExteriorSoundGroup()
-	local groupName = BusConfig.Audio.ExteriorSoundGroupName
-	local existing = SoundService:FindFirstChild(groupName)
-	local group: SoundGroup
-	if existing and existing:IsA("SoundGroup") then
-		group = existing
-	else
-		group = Instance.new("SoundGroup")
-		group.Name = groupName
-		group.Volume = 1.0
-		group.Parent = SoundService
-	end
-	exteriorGroup = group
-
-	local existingEq = group:FindFirstChild("CabinMuffleEQ")
-	local eq: EqualizerSoundEffect
-	if existingEq and existingEq:IsA("EqualizerSoundEffect") then
-		eq = existingEq
-	else
-		eq = Instance.new("EqualizerSoundEffect")
-		eq.Name = "CabinMuffleEQ"
-		eq.Enabled = true
-		eq.LowGain = 0
-		eq.MidGain = 0
-		eq.HighGain = 0
-		eq.Parent = group
-	end
-	cabinMuffleEq = eq
-end
+local isValidSoundId = BusAudioHelpers.IsValidSoundId
+local lerp = BusAudioHelpers.Lerp
+local computeEnginePitch = BusAudioHelpers.ComputeEnginePitch
+local playOneShot = BusAudioHelpers.PlayOneShot
+local fadeOutSound = BusAudioHelpers.FadeOutSound
 
 local function destroyLoopRig()
-	local soundList: { Sound? } = {
+	for _, snd in ipairs({
 		loops.CabinIdleHum,
 		loops.EngineIdle,
 		loops.EngineCruise,
 		loops.EngineLoad,
 		loops.TurboSpool,
 		loops.TransWhine,
-	}
-	for _, snd in ipairs(soundList) do
+	} :: { Sound? }) do
 		if snd then
 			pcall(function()
 				snd:Stop()
@@ -149,139 +105,6 @@ local function destroyLoopRig()
 	end
 	table.clear(preloadedCues)
 	loops = {}
-end
-
-local function createPreloadedCue(
-	name: string,
-	cue: AudioCueSpec,
-	parent: Attachment?,
-	group: SoundGroup?
-): Sound?
-	if not parent or not isValidSoundId(cue.SoundId) then
-		return nil
-	end
-
-	local existing = parent:FindFirstChild(name)
-	if existing and existing:IsA("Sound") then
-		existing:Destroy()
-	end
-
-	local sound = Instance.new("Sound")
-	sound.Name = name
-	sound.SoundId = cue.SoundId
-	sound.Looped = false
-	sound.Volume = cue.BaseVolume
-	sound.PlaybackSpeed = cue.PitchMin
-	sound.RollOffMode = Enum.RollOffMode.InverseTapered
-	sound.RollOffMinDistance = cue.RollOffMinDistance
-	sound.RollOffMaxDistance = cue.RollOffMaxDistance
-	if group then
-		sound.SoundGroup = group
-	end
-	sound.Parent = parent
-	table.insert(preloadedCues, sound)
-	return sound
-end
-
-local function createLoopSound(
-	name: string,
-	cue: AudioCueSpec,
-	parent: Attachment?,
-	group: SoundGroup?
-): Sound?
-	if not parent or not isValidSoundId(cue.SoundId) then
-		return nil
-	end
-
-	local existing = parent:FindFirstChild(name)
-	if existing and existing:IsA("Sound") then
-		existing:Destroy()
-	end
-
-	local sound = Instance.new("Sound")
-	sound.Name = name
-	sound.SoundId = cue.SoundId
-	sound.Looped = true
-	sound.Volume = 0
-	sound.PlaybackSpeed = cue.PitchMin
-	sound.RollOffMode = Enum.RollOffMode.InverseTapered
-	sound.RollOffMinDistance = cue.RollOffMinDistance
-	sound.RollOffMaxDistance = cue.RollOffMaxDistance
-	if group then
-		sound.SoundGroup = group
-	end
-	sound.Parent = parent
-
-	pcall(function()
-		sound:Play()
-	end)
-	return sound
-end
-
-local function playOneShot(
-	cue: AudioCueSpec,
-	parent: Attachment?,
-	volumeScale: number,
-	pitchOverride: number?,
-	group: SoundGroup?
-): Sound?
-	if not parent or not isValidSoundId(cue.SoundId) then
-		return nil
-	end
-	local vol = cue.BaseVolume * math.clamp(volumeScale, 0, 1.5)
-	if vol <= 0.002 then
-		return nil
-	end
-
-	local pitch = if pitchOverride ~= nil
-		then pitchOverride
-		else lerp(cue.PitchMin, cue.PitchMax, math.random())
-
-	local sound = Instance.new("Sound")
-	sound.Name = "BusAudioOneShot"
-	sound.SoundId = cue.SoundId
-	sound.Looped = false
-	sound.Volume = vol
-	sound.PlaybackSpeed = math.max(0.25, pitch)
-	sound.RollOffMode = Enum.RollOffMode.InverseTapered
-	sound.RollOffMinDistance = cue.RollOffMinDistance
-	sound.RollOffMaxDistance = cue.RollOffMaxDistance
-	if group then
-		sound.SoundGroup = group
-	end
-	sound.Parent = parent
-
-	local ok = pcall(function()
-		sound:Play()
-	end)
-	if not ok then
-		sound:Destroy()
-		return nil
-	end
-
-	sound.Ended:Connect(function()
-		if sound.Parent then
-			sound:Destroy()
-		end
-	end)
-	Debris:AddItem(sound, 6.0)
-	return sound
-end
-
-local function fadeOutSound(sound: Sound?)
-	if not sound or not sound.Parent then
-		return
-	end
-	local tween = TweenService:Create(sound, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { Volume = 0 })
-	tween.Completed:Connect(function()
-		if sound.Parent then
-			pcall(function()
-				sound:Stop()
-				sound:Destroy()
-			end)
-		end
-	end)
-	tween:Play()
 end
 
 local function getAirHissScale(): number
@@ -306,11 +129,9 @@ local function handleKneelStateTransition(nextState: unknown)
 	local airScale = getAirHissScale()
 
 	if nextState == "Kneeling" then
-		-- Pitched-down, slightly lengthened pneumatic air-exhaust hiss at right-side chassis
 		fadeOutSound(activeKneelSound)
 		activeKneelSound = playOneShot(cue, anchor, 0.95 * airScale, 0.78, exteriorGroup)
 	elseif nextState == "Raising" then
-		-- Softer, shorter pneumatic valve/fill hiss as air bags re-inflate
 		fadeOutSound(activeKneelSound)
 		activeKneelSound = playOneShot(cue, anchor, 0.55 * airScale, 1.12, exteriorGroup)
 	end
@@ -356,7 +177,7 @@ local function bindToBus(bus: Model?)
 		return
 	end
 
-	-- Replication guard: do NOT lock boundBus until ChassisRoot and all spatial anchors have replicated
+	-- Replication guard: do NOT lock boundBus until ChassisRoot and all 7 spatial anchors exist
 	local root = bus.PrimaryPart or bus:FindFirstChild("ChassisRoot")
 	if not root or not root:IsA("BasePart") then
 		return
@@ -429,24 +250,28 @@ local function bindToBus(bus: Model?)
 	end
 
 	local cues = BusConfig.Audio.Cues
+	local createLoop = BusAudioHelpers.CreateLoopSound
+	local preloadCue = BusAudioHelpers.CreatePreloadedCue
+
 	loops = {
-		CabinIdleHum = createLoopSound("Loop_CabinIdleHum", cues.CabinIdleHum, anchors.Cabin, nil),
-		EngineIdle = createLoopSound("Loop_EngineIdle", cues.EngineIdle, anchors.Engine, exteriorGroup),
-		EngineCruise = createLoopSound("Loop_EngineCruise", cues.EngineCruise, anchors.Engine, exteriorGroup),
-		EngineLoad = createLoopSound("Loop_EngineLoad", cues.EngineLoad, anchors.Engine, exteriorGroup),
-		TurboSpool = createLoopSound("Loop_TurboSpool", cues.TurboSpool, anchors.Engine, exteriorGroup),
-		TransWhine = createLoopSound("Loop_TransWhine", cues.TransWhine, anchors.Engine, exteriorGroup),
+		CabinIdleHum = createLoop("Loop_CabinIdleHum", cues.CabinIdleHum, anchors.Cabin, nil),
+		EngineIdle = createLoop("Loop_EngineIdle", cues.EngineIdle, anchors.Engine, exteriorGroup),
+		EngineCruise = createLoop("Loop_EngineCruise", cues.EngineCruise, anchors.Engine, exteriorGroup),
+		EngineLoad = createLoop("Loop_EngineLoad", cues.EngineLoad, anchors.Engine, exteriorGroup),
+		TurboSpool = createLoop("Loop_TurboSpool", cues.TurboSpool, anchors.Engine, exteriorGroup),
+		TransWhine = createLoop("Loop_TransWhine", cues.TransWhine, anchors.Engine, exteriorGroup),
 	}
 
-	-- Pre-instantiate all wired one-shot cues on their 3D anchors so Explorer shows them and Roblox preloads immediately
-	createPreloadedCue("Cue_PotholeThud", cues.PotholeThud, anchors.Brake, nil)
-	createPreloadedCue("Cue_AirBrakeExhaust", cues.AirBrakeExhaust, anchors.Brake, exteriorGroup)
-	createPreloadedCue("Cue_KneelAirDump", cues.KneelAirDump, anchors.KneelRight, exteriorGroup)
-	createPreloadedCue("Cue_DoorOpen", cues.DoorOpen, anchors.FrontDoor, exteriorGroup)
-	createPreloadedCue("Cue_DoorClose", cues.DoorClose, anchors.FrontDoor, exteriorGroup)
-	createPreloadedCue("Cue_ValidatorBeep", cues.ValidatorBeep, anchors.FrontDoor, nil)
-	createPreloadedCue("Cue_StopChime", cues.StopChime, anchors.Cabin, nil)
-	createPreloadedCue("Cue_SwitchClick", cues.SwitchClick, anchors.Cockpit, nil)
+	preloadCue("Cue_PotholeThud", cues.PotholeThud, anchors.Brake, nil, preloadedCues)
+	preloadCue("Cue_AirBrakeExhaust", cues.AirBrakeExhaust, anchors.Brake, exteriorGroup, preloadedCues)
+	preloadCue("Cue_KneelAirDump", cues.KneelAirDump, anchors.KneelRight, exteriorGroup, preloadedCues)
+	preloadCue("Cue_FrontDoorOpen", cues.FrontDoorOpen, anchors.FrontDoor, exteriorGroup, preloadedCues)
+	preloadCue("Cue_FrontDoorClose", cues.FrontDoorClose, anchors.FrontDoor, exteriorGroup, preloadedCues)
+	preloadCue("Cue_MidDoorOpen", cues.DoorOpen, anchors.MidDoor, exteriorGroup, preloadedCues)
+	preloadCue("Cue_MidDoorClose", cues.DoorClose, anchors.MidDoor, exteriorGroup, preloadedCues)
+	preloadCue("Cue_ValidatorBeep", cues.ValidatorBeep, anchors.FrontDoor, nil, preloadedCues)
+	preloadCue("Cue_StopChime", cues.StopChime, anchors.Cabin, nil, preloadedCues)
+	preloadCue("Cue_SwitchClick", cues.SwitchClick, anchors.Cockpit, nil, preloadedCues)
 
 	local boundCount = #preloadedCues
 	for _, snd in ipairs({
@@ -464,19 +289,17 @@ local function bindToBus(bus: Model?)
 
 	print(`[BusAudio] Bound {boundCount} sounds on {bus.Name} (Anchors: {anchorCount})`)
 
-	-- After 2s, verify engine loops loaded (catches Roblox private-audio permission blocks immediately)
 	task.delay(2.0, function()
 		if boundGeneration ~= myGen or boundBus ~= bus then
 			return
 		end
 		local unloaded: { string } = {}
-		local engineChecks: { { Name: string, Sound: Sound? } } = {
+		for _, item in ipairs({
 			{ Name = "EngineIdle", Sound = loops.EngineIdle },
 			{ Name = "EngineCruise", Sound = loops.EngineCruise },
 			{ Name = "EngineLoad", Sound = loops.EngineLoad },
 			{ Name = "TransWhine", Sound = loops.TransWhine },
-		}
-		for _, item in ipairs(engineChecks) do
+		}) do
 			local snd = item.Sound
 			if snd and not snd.IsLoaded then
 				table.insert(unloaded, `{item.Name}={snd.SoundId}`)
@@ -501,30 +324,33 @@ local function handleStateSnapshot(nextSnap: BusStateSnapshot)
 
 	local cues = BusConfig.Audio.Cues
 
-	-- Pneumatic Doors (Front & Middle): prefer dedicated DoorOpen/DoorClose clips, fallback to legacy pair
-	local function playDoorCue(anchor: Attachment?, isOpening: boolean)
-		if isOpening then
+	-- Front entrance door: soft pneumatic hiss only (NO warning beep on Amman King Long front door)
+	if nextSnap.FrontDoorOpen ~= prev.FrontDoorOpen then
+		local frontCue = if nextSnap.FrontDoorOpen then cues.FrontDoorOpen else cues.FrontDoorClose
+		if isValidSoundId(frontCue.SoundId) then
+			playOneShot(frontCue, anchors.FrontDoor, 1.0, nil, exteriorGroup)
+		else
+			playOneShot(cues.DoorPneumatic, anchors.FrontDoor, 1.0, nil, exteriorGroup)
+		end
+		playSwitchClick()
+	end
+
+	-- Middle exit door: dedicated kl_door_open / kl_door_close with warning beeps
+	if nextSnap.MiddleDoorOpen ~= prev.MiddleDoorOpen then
+		if nextSnap.MiddleDoorOpen then
 			if isValidSoundId(cues.DoorOpen.SoundId) then
-				playOneShot(cues.DoorOpen, anchor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorOpen, anchors.MidDoor, 1.0, nil, exteriorGroup)
 			else
-				playOneShot(cues.DoorPneumatic, anchor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorPneumatic, anchors.MidDoor, 1.0, nil, exteriorGroup)
 			end
 		else
 			if isValidSoundId(cues.DoorClose.SoundId) then
-				playOneShot(cues.DoorClose, anchor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorClose, anchors.MidDoor, 1.0, nil, exteriorGroup)
 			else
-				playOneShot(cues.DoorPneumatic, anchor, 1.0, nil, exteriorGroup)
-				playOneShot(cues.DoorWarningBeep, anchor, 1.0, 1.0, exteriorGroup)
+				playOneShot(cues.DoorPneumatic, anchors.MidDoor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorWarningBeep, anchors.MidDoor, 1.0, 1.0, exteriorGroup)
 			end
 		end
-	end
-
-	if nextSnap.FrontDoorOpen ~= prev.FrontDoorOpen then
-		playDoorCue(anchors.FrontDoor, nextSnap.FrontDoorOpen)
-		playSwitchClick()
-	end
-	if nextSnap.MiddleDoorOpen ~= prev.MiddleDoorOpen then
-		playDoorCue(anchors.MidDoor, nextSnap.MiddleDoorOpen)
 		playSwitchClick()
 	end
 
@@ -535,12 +361,10 @@ local function handleStateSnapshot(nextSnap: BusStateSnapshot)
 		playSwitchClick()
 	end
 
-	-- Kneel cockpit switch click (pneumatic air-exhaust / fill hiss is driven by KneelState transitions)
 	if nextSnap.KneelActive ~= prev.KneelActive then
 		playSwitchClick()
 	end
 
-	-- Remaining cockpit toggle switches & gear keypad clicks
 	if
 		nextSnap.HeadlightsOn ~= prev.HeadlightsOn
 		or nextSnap.InteriorLightsOn ~= prev.InteriorLightsOn
@@ -563,10 +387,10 @@ local function stepAcoustics(dt: number)
 	local mix = BusConfig.Audio.Mix
 	local acoustics = mix.Acoustics
 	local inCabinPov = isSeated and cameraMode == "DriverPOV"
-	local frontDoorOpen = latestState ~= nil and latestState.FrontDoorOpen
+	local anyDoorOpen = latestState ~= nil and (latestState.FrontDoorOpen or latestState.MiddleDoorOpen)
 
 	local target = if inCabinPov
-		then (if frontDoorOpen then acoustics.InteriorDoorOpen else acoustics.InteriorClosed)
+		then (if anyDoorOpen then acoustics.InteriorDoorOpen else acoustics.InteriorClosed)
 		else acoustics.Exterior
 
 	local alpha = 1 - math.exp(-mix.AcousticsSmoothRate * dt)
@@ -594,13 +418,10 @@ local function stepBlinkerRelay()
 		local scale = getCockpitScale()
 		if isLit then
 			playOneShot(cues.BlinkerTick, anchors.Cockpit, scale, nil, nil)
+		elseif isValidSoundId(cues.BlinkerTock.SoundId) then
+			playOneShot(cues.BlinkerTock, anchors.Cockpit, scale, nil, nil)
 		else
-			if isValidSoundId(cues.BlinkerTock.SoundId) then
-				playOneShot(cues.BlinkerTock, anchors.Cockpit, scale, nil, nil)
-			else
-				-- Fallback to BlinkerTick at slightly lower pitch if BlinkerTock slot is empty
-				playOneShot(cues.BlinkerTick, anchors.Cockpit, scale * 0.85, 0.90, nil)
-			end
+			playOneShot(cues.BlinkerTick, anchors.Cockpit, scale * 0.85, 0.90, nil)
 		end
 	end
 end
@@ -638,7 +459,7 @@ local function stepAudioFrame(rawDt: number)
 	local shiftDip = 1 - mix.ShiftDipDepth * shiftPulse
 	local inCabinPov = isSeated and cameraMode == "DriverPOV"
 
-	-- 1. Low Cabin Idle Vibration Hum (CabinAudioAnchor: faint whisper at 650-850 RPM, ducks as revs & speed rise)
+	-- 1. Low Cabin Idle Vibration Hum (whisper-quiet at 650-850 RPM inside insulated DriverPOV)
 	if loops.CabinIdleHum then
 		local rpmDuck = 1
 			- math.clamp(
@@ -652,9 +473,7 @@ local function stepAudioFrame(rawDt: number)
 		loops.CabinIdleHum.PlaybackSpeed = computeEnginePitch(cues.CabinIdleHum, rpm, rpmNorm)
 	end
 
-	-- 2. Rear Diesel Engine Idle + Cruise + Load Crossfade & Turbo Spool (EngineAudioAnchor)
-	-- Quiet ~2-year-old insulated King Long mix: near-silent idle inside DriverPOV,
-	-- subtle cruise drone under light throttle, deep 6-cyl roar under heavy load / hill climbs.
+	-- 2. Rear Diesel Engine Idle + Cruise + Load Crossfade & Turbo Spool
 	local crossT = math.clamp(
 		(rpm - mix.EngineCrossfadeStartRpm) / math.max(mix.EngineCrossfadeEndRpm - mix.EngineCrossfadeStartRpm, 1),
 		0,
@@ -688,7 +507,7 @@ local function stepAudioFrame(rawDt: number)
 		loops.TurboSpool.PlaybackSpeed = lerp(cues.TurboSpool.PitchMin, cues.TurboSpool.PitchMax, throttleLoad * 0.6 + rpmNorm * 0.4)
 	end
 
-	-- 3. ZF Transmission / Decel Retarder Whine (EngineAudioAnchor, very subtle 10-15%)
+	-- 3. ZF Transmission / Decel Retarder Whine (subtle ~10-15%)
 	if loops.TransWhine then
 		local speedNorm = math.clamp(speedKmh / math.max(BusConfig.Chassis.GovernorKmh, 1), 0, 1)
 		local isDeceling = (prevSpeedKmh - speedKmh) > (0.4 * dt) or brakePressure > 0.08
@@ -698,7 +517,7 @@ local function stepAudioFrame(rawDt: number)
 	end
 	prevSpeedKmh = speedKmh
 
-	-- 4. Suspension-Triggered Hollow Body Thud (underbody suspension anchor; prefer PotholeThud, fallback CabinClank)
+	-- 4. Suspension-Triggered Hollow Body Thud
 	local now = os.clock()
 	if bumpImpulse >= mix.BumpClankThreshold and (now - lastClankTime) >= mix.BumpClankCooldownSec then
 		lastClankTime = now
@@ -713,21 +532,23 @@ local function stepAudioFrame(rawDt: number)
 		playOneShot(bumpCue, anchors.Brake or anchors.Cabin, impactAlpha * cabinScale, bumpPitch, nil)
 	end
 
-	-- 5. Pneumatic Air-Brake Exhaust on releasing firm service braking (BrakeAudioAnchor)
-	if brakePressure > peakBrakePressure then
-		peakBrakePressure = brakePressure
+	-- 5. Full-Stop-Only Pneumatic Air-Brake Exhaust (arms > 6 km/h, fires once at <= 1.2 km/h after service braking)
+	if speedKmh > mix.AirBrakeStopArmSpeedKmh then
+		brakeStopArmed = true
+	end
+	if brakeStopArmed and brakePressure >= mix.AirBrakeStopMinBrakePressure then
+		brakedSinceArmed = true
 	end
 	if
-		peakBrakePressure >= mix.AirBrakeReleaseMinPeak
-		and brakePressure <= mix.AirBrakeReleaseThreshold
-		and (now - lastAirBrakeTime) >= mix.AirBrakeCooldownSec
+		brakeStopArmed
+		and brakedSinceArmed
+		and speedKmh <= mix.AirBrakeStopTriggerSpeedKmh
+		and (now - lastAirBrakeTime) >= mix.AirBrakeStopCooldownSec
 	then
 		lastAirBrakeTime = now
-		local exhaustScale = math.clamp(peakBrakePressure, 0.45, 1.0) * getAirHissScale()
-		playOneShot(cues.AirBrakeExhaust, anchors.Brake, exhaustScale, nil, exteriorGroup)
-		peakBrakePressure = 0
-	elseif brakePressure <= 0.02 and peakBrakePressure < mix.AirBrakeReleaseMinPeak then
-		peakBrakePressure = 0
+		brakeStopArmed = false
+		brakedSinceArmed = false
+		playOneShot(cues.AirBrakeExhaust, anchors.Brake, getAirHissScale(), nil, exteriorGroup)
 	end
 end
 
@@ -737,7 +558,8 @@ function BusAudioController.OnSeatedChanged(seated: boolean, bus: Model?)
 		bindToBus(bus)
 	end
 	if not seated then
-		peakBrakePressure = 0
+		brakeStopArmed = false
+		brakedSinceArmed = false
 	end
 end
 
@@ -759,7 +581,7 @@ function BusAudioController.Start()
 	end
 	started = true
 
-	ensureExteriorSoundGroup()
+	exteriorGroup, cabinMuffleEq = BusAudioHelpers.EnsureExteriorSoundGroup()
 
 	local existingBus = Workspace:FindFirstChild(BUS_MODEL_NAME)
 	if existingBus and existingBus:IsA("Model") then

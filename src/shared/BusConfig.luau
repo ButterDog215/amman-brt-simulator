@@ -662,12 +662,12 @@ local BusConfig = {
 		}),
 	}),
 
-	-- Swap-ready 3D spatial audio slots (M1.8c: wired King Long + Otokar hybrid bank + FFT BaseRpm + stud-calibrated rolloff)
+	-- Swap-ready 3D spatial audio slots (M1.8d: quiet insulated DriverPOV, full-stop air hiss, front vs. mid door split)
 	-- Profile: Insulated ~2-year-old Amman King Long XMQ6127AGW (hybrid King Long + Otokar bank)
 	Audio = table.freeze({
 		ExteriorSoundGroupName = "AmmanBrtExteriorGroup",
 		Cues = table.freeze({
-			CabinIdleHum = table.freeze({ SoundId = "rbxassetid://116736217697432", BaseVolume = 0.12, PitchMin = 0.96, PitchMax = 1.35, RollOffMaxDistance = 40, RollOffMinDistance = 18, Looped = true, BaseRpm = 605.6 }) :: AudioCueSpec,
+			CabinIdleHum = table.freeze({ SoundId = "rbxassetid://116736217697432", BaseVolume = 0.035, PitchMin = 0.96, PitchMax = 1.35, RollOffMaxDistance = 40, RollOffMinDistance = 18, Looped = true, BaseRpm = 605.6 }) :: AudioCueSpec,
 			EngineIdle = table.freeze({ SoundId = "rbxassetid://116736217697432", BaseVolume = 0.65, PitchMin = 0.95, PitchMax = 2.25, RollOffMaxDistance = 220, RollOffMinDistance = 38, Looped = true, BaseRpm = 605.6 }) :: AudioCueSpec,
 			EngineCruise = table.freeze({ SoundId = "rbxassetid://88127917143068", BaseVolume = 0.62, PitchMin = 0.55, PitchMax = 1.80, RollOffMaxDistance = 220, RollOffMinDistance = 38, Looped = true, BaseRpm = 1184.3 }) :: AudioCueSpec,
 			EngineLoad = table.freeze({ SoundId = "rbxassetid://138919487328863", BaseVolume = 0.95, PitchMin = 0.54, PitchMax = 1.80, RollOffMaxDistance = 240, RollOffMinDistance = 40, Looped = true, BaseRpm = 1197.8 }) :: AudioCueSpec,
@@ -678,6 +678,8 @@ local BusConfig = {
 			AirBrakeExhaust = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.75, PitchMin = 0.94, PitchMax = 1.06, RollOffMaxDistance = 140, RollOffMinDistance = 28, Looped = false }) :: AudioCueSpec,
 			ParkingBrakeHiss = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.65, PitchMin = 0.96, PitchMax = 1.04, RollOffMaxDistance = 120, RollOffMinDistance = 28, Looped = false }) :: AudioCueSpec,
 			KneelAirDump = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.65, PitchMin = 0.95, PitchMax = 1.05, RollOffMaxDistance = 120, RollOffMinDistance = 28, Looped = false }) :: AudioCueSpec,
+			FrontDoorOpen = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.34, PitchMin = 0.82, PitchMax = 0.86, RollOffMaxDistance = 85, RollOffMinDistance = 20, Looped = false }) :: AudioCueSpec,
+			FrontDoorClose = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.34, PitchMin = 0.74, PitchMax = 0.78, RollOffMaxDistance = 85, RollOffMinDistance = 20, Looped = false }) :: AudioCueSpec,
 			DoorOpen = table.freeze({ SoundId = "rbxassetid://88901248851771", BaseVolume = 0.68, PitchMin = 0.98, PitchMax = 1.02, RollOffMaxDistance = 110, RollOffMinDistance = 24, Looped = false }) :: AudioCueSpec,
 			DoorClose = table.freeze({ SoundId = "rbxassetid://97910463420125", BaseVolume = 0.68, PitchMin = 0.98, PitchMax = 1.02, RollOffMaxDistance = 110, RollOffMinDistance = 24, Looped = false }) :: AudioCueSpec,
 			DoorPneumatic = table.freeze({ SoundId = "", BaseVolume = 0.56, PitchMin = 0.96, PitchMax = 1.04, RollOffMaxDistance = 90, RollOffMinDistance = 22, Looped = false }) :: AudioCueSpec,
@@ -693,9 +695,9 @@ local BusConfig = {
 			CabinHumFadeEndRpm = 1300,
 			CabinHumFadeSpeedKmh = 24,
 			CabinHumExteriorScale = 0.12,
-			InteriorIdleEngineScale = 0.30,
-			InteriorCruiseEngineScale = 0.68,
-			InteriorLoadEngineScale = 0.96,
+			InteriorIdleEngineScale = 0.14,
+			InteriorCruiseEngineScale = 0.36,
+			InteriorLoadEngineScale = 0.64,
 			InteriorAirMuffleScale = 0.65,
 			EngineCrossfadeStartRpm = 900,
 			EngineCrossfadeEndRpm = 1800,
@@ -706,15 +708,16 @@ local BusConfig = {
 			BumpClankThreshold = 3.2,
 			BumpClankMaxImpulse = 14.0,
 			BumpClankCooldownSec = 0.28,
-			AirBrakeReleaseMinPeak = 0.35,
-			AirBrakeReleaseThreshold = 0.14,
-			AirBrakeCooldownSec = 0.45,
+			AirBrakeStopArmSpeedKmh = 6.0,
+			AirBrakeStopTriggerSpeedKmh = 1.2,
+			AirBrakeStopMinBrakePressure = 0.12,
+			AirBrakeStopCooldownSec = 2.0,
 			SwitchClickCooldownSec = 0.06,
 			CockpitExteriorScale = 0.18,
 			AcousticsSmoothRate = 8.0,
 			Acoustics = table.freeze({
-				InteriorClosed = table.freeze({ LowGain = 1.5, MidGain = -4.5, HighGain = -12.0, GroupVolume = 0.68 }),
-				InteriorDoorOpen = table.freeze({ LowGain = 1.0, MidGain = -1.8, HighGain = -5.5, GroupVolume = 0.86 }),
+				InteriorClosed = table.freeze({ LowGain = 1.0, MidGain = -6.0, HighGain = -14.5, GroupVolume = 0.38 }),
+				InteriorDoorOpen = table.freeze({ LowGain = 0.8, MidGain = -2.2, HighGain = -6.5, GroupVolume = 0.68 }),
 				Exterior = table.freeze({ LowGain = 0.0, MidGain = 0.0, HighGain = 0.0, GroupVolume = 1.00 }),
 			}),
 		}),

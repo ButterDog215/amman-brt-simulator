@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: M1.8c — Fixed `BusAudioController` replication race (deferred bind until `ChassisRoot` + all 7 `*AudioAnchor` attachments replicate), pre-instantiated all 11 cues on anchors with bind + 2s `IsLoaded` diagnostics, and calibrated stud rolloff for `DriverPOV`/`ExteriorOrbit` audibility (`backup/M1.8b-20261226` + M1.8c).
+Completed: M1.8d — Quiet insulated `DriverPOV` engine mix (`InteriorClosed.GroupVolume = 0.38`), full-stop-only service brake exhaust (`> 6 km/h -> <= 1.2 km/h`), split front (no-beep pneumatic) vs. middle (beep) door audio, and `BusAudioHelpers.luau` extraction (`backup/M1.8d-20261226`).
 Next: M2.0 — Blender Exterior Shell (`tools/blender/01_exterior_shell.py` importing `bus_dimensions.py`).

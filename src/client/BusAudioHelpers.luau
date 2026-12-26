@@ -1,0 +1,201 @@
+--!strict
+--[[
+	BusAudioHelpers.luau
+	Pure DSP/math helpers, SoundGroup/EQ setup, and 3D Sound instance lifecycle
+	utilities shared by BusAudioController.
+]]
+
+local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local BusConfig = require(Shared:WaitForChild("BusConfig"))
+
+type AudioCueSpec = BusConfig.AudioCueSpec
+
+local BusAudioHelpers = {}
+
+function BusAudioHelpers.IsValidSoundId(soundId: string?): boolean
+	if typeof(soundId) ~= "string" then
+		return false
+	end
+	return soundId ~= "" and soundId ~= "rbxassetid://0"
+end
+
+function BusAudioHelpers.Lerp(a: number, b: number, t: number): number
+	return a + (b - a) * math.clamp(t, 0, 1)
+end
+
+function BusAudioHelpers.ComputeEnginePitch(cue: AudioCueSpec, rpm: number, rpmNorm: number): number
+	if cue.BaseRpm ~= nil and cue.BaseRpm > 0 then
+		return math.clamp(rpm / cue.BaseRpm, cue.PitchMin, cue.PitchMax)
+	end
+	return BusAudioHelpers.Lerp(cue.PitchMin, cue.PitchMax, rpmNorm)
+end
+
+function BusAudioHelpers.EnsureExteriorSoundGroup(): (SoundGroup, EqualizerSoundEffect)
+	local groupName = BusConfig.Audio.ExteriorSoundGroupName
+	local existing = SoundService:FindFirstChild(groupName)
+	local group: SoundGroup
+	if existing and existing:IsA("SoundGroup") then
+		group = existing
+	else
+		group = Instance.new("SoundGroup")
+		group.Name = groupName
+		group.Volume = 1.0
+		group.Parent = SoundService
+	end
+
+	local existingEq = group:FindFirstChild("CabinMuffleEQ")
+	local eq: EqualizerSoundEffect
+	if existingEq and existingEq:IsA("EqualizerSoundEffect") then
+		eq = existingEq
+	else
+		eq = Instance.new("EqualizerSoundEffect")
+		eq.Name = "CabinMuffleEQ"
+		eq.Enabled = true
+		eq.LowGain = 0
+		eq.MidGain = 0
+		eq.HighGain = 0
+		eq.Parent = group
+	end
+	return group, eq
+end
+
+function BusAudioHelpers.CreateLoopSound(
+	name: string,
+	cue: AudioCueSpec,
+	parent: Attachment?,
+	group: SoundGroup?
+): Sound?
+	if not parent or not BusAudioHelpers.IsValidSoundId(cue.SoundId) then
+		return nil
+	end
+
+	local existing = parent:FindFirstChild(name)
+	if existing and existing:IsA("Sound") then
+		existing:Destroy()
+	end
+
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = cue.SoundId
+	sound.Looped = true
+	sound.Volume = 0
+	sound.PlaybackSpeed = cue.PitchMin
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = cue.RollOffMinDistance
+	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if group then
+		sound.SoundGroup = group
+	end
+	sound.Parent = parent
+
+	pcall(function()
+		sound:Play()
+	end)
+	return sound
+end
+
+function BusAudioHelpers.CreatePreloadedCue(
+	name: string,
+	cue: AudioCueSpec,
+	parent: Attachment?,
+	group: SoundGroup?,
+	registry: { Sound }
+): Sound?
+	if not parent or not BusAudioHelpers.IsValidSoundId(cue.SoundId) then
+		return nil
+	end
+
+	local existing = parent:FindFirstChild(name)
+	if existing and existing:IsA("Sound") then
+		existing:Destroy()
+	end
+
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = cue.SoundId
+	sound.Looped = false
+	sound.Volume = cue.BaseVolume
+	sound.PlaybackSpeed = cue.PitchMin
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = cue.RollOffMinDistance
+	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if group then
+		sound.SoundGroup = group
+	end
+	sound.Parent = parent
+	table.insert(registry, sound)
+	return sound
+end
+
+function BusAudioHelpers.PlayOneShot(
+	cue: AudioCueSpec,
+	parent: Attachment?,
+	volumeScale: number,
+	pitchOverride: number?,
+	group: SoundGroup?
+): Sound?
+	if not parent or not BusAudioHelpers.IsValidSoundId(cue.SoundId) then
+		return nil
+	end
+	local vol = cue.BaseVolume * math.clamp(volumeScale, 0, 1.5)
+	if vol <= 0.002 then
+		return nil
+	end
+
+	local pitch = if pitchOverride ~= nil
+		then pitchOverride
+		else BusAudioHelpers.Lerp(cue.PitchMin, cue.PitchMax, math.random())
+
+	local sound = Instance.new("Sound")
+	sound.Name = "BusAudioOneShot"
+	sound.SoundId = cue.SoundId
+	sound.Looped = false
+	sound.Volume = vol
+	sound.PlaybackSpeed = math.max(0.25, pitch)
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = cue.RollOffMinDistance
+	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if group then
+		sound.SoundGroup = group
+	end
+	sound.Parent = parent
+
+	local ok = pcall(function()
+		sound:Play()
+	end)
+	if not ok then
+		sound:Destroy()
+		return nil
+	end
+
+	sound.Ended:Connect(function()
+		if sound.Parent then
+			sound:Destroy()
+		end
+	end)
+	Debris:AddItem(sound, 6.0)
+	return sound
+end
+
+function BusAudioHelpers.FadeOutSound(sound: Sound?)
+	if not sound or not sound.Parent then
+		return
+	end
+	local tween = TweenService:Create(sound, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { Volume = 0 })
+	tween.Completed:Connect(function()
+		if sound.Parent then
+			pcall(function()
+				sound:Stop()
+				sound:Destroy()
+			end)
+		end
+	end)
+	tween:Play()
+end
+
+return BusAudioHelpers
