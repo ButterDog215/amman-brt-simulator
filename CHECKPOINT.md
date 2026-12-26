@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: M1.8e — DJ-style equal-power gas-to-idle crossfades, low-speed hollow suspension thud trigger, HoldToActivate `Horn` (`B`) + `EngineStart`/`EngineStop` slots, and 8 new `.ogg` expansion cues in `tools/audio_out/` (`backup/M1.8e-20261226`).
-Next: M1.8f — Wire uploaded `rbxassetid://` IDs for the 8 new cues into `BusConfig.Audio.Cues`, then M2.0 — Blender Exterior Shell.
+Completed: M1.8f — Wired Mercedes `BlinkerTick`/`BlinkerTock`, dual-tone `Horn`, and synthesized hollow `PotholeThud` (`kl_pothole_thud_v2`) `rbxassetid://` IDs into `BusConfig.Audio.Cues` (`backup/M1.8f-20261226`).
+Next: Wire remaining 4 cues (`FrontDoorOpen`, `FrontDoorClose`, `EngineStart`, `EngineStop`) when uploaded, then M2.0 — Blender Exterior Shell (`tools/blender/01_exterior_shell.py`).
