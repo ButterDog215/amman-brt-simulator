@@ -114,6 +114,11 @@ function BusAudioHelpers.CreateLoopSound(
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered
 	sound.RollOffMinDistance = cue.RollOffMinDistance
 	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if cue.LoopRegionMin ~= nil and cue.LoopRegionMax ~= nil and cue.LoopRegionMax > cue.LoopRegionMin then
+		sound.PlaybackRegionsEnabled = true
+		sound.LoopRegion = NumberRange.new(cue.LoopRegionMin, cue.LoopRegionMax)
+		sound.TimePosition = cue.LoopRegionMin
+	end
 	if group then
 		sound.SoundGroup = group
 	end
@@ -190,6 +195,10 @@ function BusAudioHelpers.PlayOneShot(
 		sound.SoundGroup = group
 	end
 	sound.Parent = parent
+
+	if cue.OnsetOffsetSec ~= nil and cue.OnsetOffsetSec > 0.005 then
+		sound.TimePosition = cue.OnsetOffsetSec
+	end
 
 	local ok = pcall(function()
 		sound:Play()

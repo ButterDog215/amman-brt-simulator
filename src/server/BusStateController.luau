@@ -58,8 +58,7 @@ local buses: { [string]: ManagedBus } = {}
 local defaultBusId: string? = nil
 local started = false
 
--- ONE single shared server flash clock/phase so all active corners blink in exact lockstep
-local sharedBlinkAccum = 0
+-- ONE single shared server flash clock/phase synced to Workspace:GetServerTimeNow()
 local sharedBlinkPhase = false
 
 local function setLampVisual(part: Part, isOn: boolean, onColor: Color3, useNeon: boolean?)
@@ -458,13 +457,13 @@ function BusStateController.Start()
 		return cloneSnapshot(managed.State)
 	end
 
-	-- Single shared server flash clock driving all indicators & 4-corner hazards in exact lockstep
-	local halfPeriod = 0.5 / BusConfig.Cockpit.IndicatorBlinkHz
-	RunService.Heartbeat:Connect(function(dt: number)
-		sharedBlinkAccum += dt
-		if sharedBlinkAccum >= halfPeriod then
-			sharedBlinkAccum %= halfPeriod
-			sharedBlinkPhase = not sharedBlinkPhase
+	-- Single shared deterministic 50/50 flash clock (Workspace:GetServerTimeNow) in exact lockstep with client audio relay
+	local blinkHz = BusConfig.Cockpit.IndicatorBlinkHz
+	RunService.Heartbeat:Connect(function()
+		local halfCycle = math.floor(workspace:GetServerTimeNow() * blinkHz * 2)
+		local nextPhase = (halfCycle % 2) == 0
+		if nextPhase ~= sharedBlinkPhase then
+			sharedBlinkPhase = nextPhase
 			for _, managed in pairs(buses) do
 				applyBlinkVisuals(managed)
 			end

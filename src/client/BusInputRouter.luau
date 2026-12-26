@@ -450,8 +450,10 @@ function BusInputRouter.Start()
 
 		local holdFn = holdHandlers[actionId]
 		if holdFn then
-			activeHolds[actionId] = true
-			holdFn(true)
+			if not activeHolds[actionId] then
+				activeHolds[actionId] = true
+				holdFn(true)
+			end
 			return
 		end
 

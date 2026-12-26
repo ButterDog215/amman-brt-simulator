@@ -67,7 +67,7 @@ local brakedSinceArmed = false
 local lastAirBrakeTime = 0
 local lastClankTime = 0
 local lastSwitchClickTime = 0
-local lastBlinkLit = false
+local lastBlinkHalfCycle: number? = nil
 local prevSpeedKmh = 0
 local smoothedRpm = BusConfig.Transmission.IdleRpm
 local smoothedLoad = 0
@@ -183,7 +183,7 @@ local function bindToBus(bus: Model?)
 		anchors = {}
 		tellTaleL = nil
 		tellTaleR = nil
-		lastBlinkLit = false
+		lastBlinkHalfCycle = nil
 		lastKneelState = "Level"
 		return
 	end
@@ -231,7 +231,7 @@ local function bindToBus(bus: Model?)
 	boundBusId = bus:GetAttribute("BusId") :: string?
 	tellTaleL = nil
 	tellTaleR = nil
-	lastBlinkLit = false
+	lastBlinkHalfCycle = nil
 	lastKneelState = "Level"
 
 	anchors = {
@@ -430,25 +430,25 @@ local function stepBlinkerRelay()
 	local state = latestState
 	local active = state ~= nil and (state.HazardsOn or state.LeftIndicatorOn or state.RightIndicatorOn)
 	if not active then
-		lastBlinkLit = false
+		lastBlinkHalfCycle = nil
 		return
 	end
 
-	local lLit = tellTaleL ~= nil and tellTaleL.Color.G > 0.65
-	local rLit = tellTaleR ~= nil and tellTaleR.Color.G > 0.65
-	local isLit = lLit or rLit
+	local halfCycle = math.floor(Workspace:GetServerTimeNow() * BusConfig.Cockpit.IndicatorBlinkHz * 2)
+	if halfCycle == lastBlinkHalfCycle then
+		return
+	end
+	lastBlinkHalfCycle = halfCycle
 
-	if isLit ~= lastBlinkLit then
-		lastBlinkLit = isLit
-		local cues = BusConfig.Audio.Cues
-		local scale = getCockpitScale()
-		if isLit then
-			playOneShot(cues.BlinkerTick, anchors.Cockpit, scale, nil, nil)
-		elseif isValidSoundId(cues.BlinkerTock.SoundId) then
-			playOneShot(cues.BlinkerTock, anchors.Cockpit, scale, nil, nil)
-		else
-			playOneShot(cues.BlinkerTick, anchors.Cockpit, scale * 0.85, 0.90, nil)
-		end
+	local isEvenOn = (halfCycle % 2) == 0
+	local cues = BusConfig.Audio.Cues
+	local scale = getCockpitScale()
+	if isEvenOn then
+		playOneShot(cues.BlinkerTick, anchors.Cockpit, scale, nil, nil)
+	elseif isValidSoundId(cues.BlinkerTock.SoundId) then
+		playOneShot(cues.BlinkerTock, anchors.Cockpit, scale, nil, nil)
+	else
+		playOneShot(cues.BlinkerTick, anchors.Cockpit, scale * 0.85, 0.90, nil)
 	end
 end
 
@@ -595,8 +595,12 @@ function BusAudioController.SetHornActive(active: boolean)
 		hornFadeTween = nil
 	end
 	if active then
-		hornSound.Volume = BusConfig.Audio.Cues.Horn.BaseVolume
+		local hornCue = BusConfig.Audio.Cues.Horn
+		hornSound.Volume = hornCue.BaseVolume
 		if not hornSound.IsPlaying then
+			if hornCue.LoopRegionMin ~= nil then
+				hornSound.TimePosition = hornCue.LoopRegionMin
+			end
 			pcall(function()
 				hornSound:Play()
 			end)
