@@ -1,6 +1,6 @@
 # Amman BRT Simulator — Codebase Index
 
-**Last Updated:** M1.9.5 — Speed-Sensitive Steering Taper & Commercial Tire Lateral Grip Cap (~0.55 G)
+**Last Updated:** M1.8a — Hybrid King Long + Otokar Audio Bank (`tools/process_audio.py`) & Quiet-Cabin Mix Profile
 
 ## Shared (`src/shared/`)
 - `Remotes.luau` — Centralized, strictly typed RemoteEvent/RemoteFunction registry (`InitServer`, `InitClient`, `GetEvent`, `GetFunction`, `GetAll`), `BusStateSnapshot`, and `PlayerSettingsData` (`seatY`, `seatZ`).
@@ -20,7 +20,7 @@
 
 ## Client (`src/client/`)
 - `Bootstrap.client.luau` — Sole client auto-run entry point validating active `BusConfig.Vehicles[BusConfig.ActiveVehicleId]` preset and wiring `Remotes`, `BusInputRouter`, `CameraController`, `ChassisDriveController`, `CockpitInteract`, `MirrorOverlay`, `SeatAdjustHud`, `TelemetryHud`, and `BusAudioController`.
-- `BusAudioController.luau` — 60 FPS physics-driven multi-layer 3D spatial Otokar Kent C audio engine bound to `ChassisRoot` audio anchors using swap-ready `BusConfig.Audio` slots with empty/unloaded asset guards, driving cabin idle hum, crossfaded diesel idle/load + turbo spool, ZF transmission/retarder whine, suspension bump-triggered metallic cabin clanks, pneumatic air-brake exhaust/parking brake, `KneelState`-driven right-side pneumatic exhaust/fill cues (with smooth fade-out on reversal), front/mid pneumatic doors, cockpit switch clicks & server-clock-synced blinker relay, and dynamic `SoundGroup` + `EqualizerSoundEffect` interior/exterior acoustics.
+- `BusAudioController.luau` — 60 FPS physics-driven multi-layer 3D spatial King Long XMQ6127AGW audio engine bound to `ChassisRoot` audio anchors using swap-ready `BusConfig.Audio` slots with empty/unloaded asset guards, tuned for an insulated ~2-year-old rear-engine cabin: near-silent `DriverPOV` idle (`CabinIdleHum` + `InteriorIdleEngineScale`), FFT-calibrated `EngineIdle` / `EngineCruise` / nonlinear `EngineLoad` crossfade + subtle `TransWhine`, hollow `PotholeThud` suspension bumps (fallback `CabinClank`), muffled-in-cab / full-clarity-exterior pneumatic air-brake/parking/kneel exhaust, dedicated `DoorOpen`/`DoorClose` cues (fallback `DoorPneumatic`/`DoorWarningBeep`), `PlayCabinCue()` (`ValidatorBeep`/`StopChime`), cockpit switch clicks & server-clock-synced blinker relay, and dynamic `SoundGroup` + `EqualizerSoundEffect` interior/exterior acoustics.
 - `UiTheme.luau` — Locked Amman BRT visual theme (BRT crimson, limestone white, cockpit charcoal, amber LED, Kentkart teal, safety yellow, typography presets, card styling, flat 2D keycap helpers, and frosted-white translucent `StyleFrostedCard` helper).
 - `BusInputRouter.luau` — Unified action handler routing 3D cockpit clicks, rebindable `BusConfig` keybinds, and plug-and-play `Gamepad1` analog axes (`ButtonR2`, `ButtonL2`, `Thumbstick1` X) + convenience bindings (`ButtonL1`/`R1`/`Y`/`B`), disabling `ProximityPromptService` while seated in the driver seat (restoring on exit), blocking bus/indicator/switch keybinds during `FreeCam`, hiding local driver in `DriverPOV`, and applying tucked-arm / accessory-clamped seated pose in `ExteriorOrbit`/`FreeCam`.
 - `CameraController.luau` — 3-mode seated camera system (`DriverPOV` with persistent cab-clamped `seatY`/`seatZ` offsets, `ExteriorOrbit` with velocity-driven auto-chase return, `FreeCam` pausing bus inputs cleanly) with clean Roblox camera restoration on seat exit.
@@ -36,8 +36,9 @@
 - **RemoteEvents:** `BusActionRequest`, `BusDriveInput`, `BusGearShiftRequest`, `BusStateSync`, `RouteStateSync`, `PlayerSettingsUpdate`
 - **RemoteFunctions:** `GetBusState`, `GetRouteState`, `GetPlayerSettings`
 
-## Tools (`tools/blender/`)
-- `bus_dimensions.py` — Shared single-source-of-truth Python spec exporting all locked 1:1 King Long XMQ6127AGW dimensions (meters & studs), axle/track/dual-tire coordinates, 2-2-0 door bounds, cockpit/mirror/lamp/audio anchors, performance metadata, and Roblox-to-Blender axis mapping (`+X` Right, `+Y` Forward / `-Z` Roblox, `+Z` Up / `+Y` Roblox).
+## Tools (`tools/`)
+- `tools/blender/bus_dimensions.py` — Shared single-source-of-truth Python spec exporting all locked 1:1 King Long XMQ6127AGW dimensions (meters & studs), axle/track/dual-tire coordinates, 2-2-0 door bounds, cockpit/mirror/lamp/audio anchors, performance metadata, and Roblox-to-Blender axis mapping (`+X` Right, `+Y` Forward / `-Z` Roblox, `+Z` Up / `+Y` Roblox).
+- `tools/process_audio.py` — Repeatable Python + `ffmpeg` (+ `yt-dlp` / manual `tools/audio_raw/` fallback) audio mastering pipeline generating 11 Roblox-ready 44.1 kHz Mono `.ogg` (`libvorbis -q:a 5`) cues in `tools/audio_out/` (4 equal-power `-16 LUFS` seamless loops, 4 silence-trimmed `-14 LUFS` one-shots, 3 synthesized `-14 LUFS` chimes) plus 6-cyl diesel FFT base-RPM estimates in `tools/audio_out/audio_manifest.json`.
 
 ## World & Chunk Anchors (`data/`)
 - **Sweileh Terminal Origin Offset:** `(-3500, 180, -3500)` studs (provisional until Chunk 1 Pass 1 lock)

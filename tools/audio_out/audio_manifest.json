@@ -1,0 +1,197 @@
+{
+  "profile": "KingLong_XMQ6127AGW_QuietModernHybrid",
+  "format": {
+    "codec": "libvorbis",
+    "quality": 5,
+    "sample_rate_hz": 44100,
+    "channels": 1,
+    "loop_target_lufs": -16.0,
+    "oneshot_target_lufs": -14.0,
+    "loop_crossfade_sec": 0.35
+  },
+  "files": [
+    {
+      "filename": "kl_engine_idle.ogg",
+      "category": "loop",
+      "source": "otokar",
+      "ss": 8.0,
+      "duration_sec": 6.5,
+      "size_bytes": 54061,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -16.0,
+      "applied_gain_db": 9.16,
+      "crossfade_sec": 0.35,
+      "description": "Warm insulated parked diesel idle",
+      "fft_rpm": {
+        "search_band_hz": [
+          25.0,
+          55.0
+        ],
+        "fundamental_hz": 30.28,
+        "estimated_base_rpm": 605.6,
+        "playback_speed_anchors": {
+          "at_idle_650rpm": 1.073,
+          "at_cruise_1350rpm": 2.229,
+          "at_shift_2100rpm": 3.468
+        }
+      }
+    },
+    {
+      "filename": "kl_engine_cruise.ogg",
+      "category": "loop",
+      "source": "kinglong",
+      "ss": 44.0,
+      "duration_sec": 4.5,
+      "size_bytes": 24707,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -16.0,
+      "applied_gain_db": 0.58,
+      "crossfade_sec": 0.35,
+      "description": "Steady cruise diesel drone (gear scream stripped)",
+      "fft_rpm": {
+        "search_band_hz": [
+          45.0,
+          105.0
+        ],
+        "fundamental_hz": 59.22,
+        "estimated_base_rpm": 1184.3,
+        "playback_speed_anchors": {
+          "at_idle_650rpm": 0.549,
+          "at_cruise_1350rpm": 1.14,
+          "at_shift_2100rpm": 1.773
+        }
+      }
+    },
+    {
+      "filename": "kl_engine_load.ogg",
+      "category": "loop",
+      "source": "kinglong",
+      "ss": 155.0,
+      "duration_sec": 5.0,
+      "size_bytes": 27325,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -16.0,
+      "applied_gain_db": -0.73,
+      "crossfade_sec": 0.35,
+      "description": "Full-throttle / uphill 6-cyl diesel roar",
+      "fft_rpm": {
+        "search_band_hz": [
+          55.0,
+          125.0
+        ],
+        "fundamental_hz": 59.89,
+        "estimated_base_rpm": 1197.8,
+        "playback_speed_anchors": {
+          "at_idle_650rpm": 0.543,
+          "at_cruise_1350rpm": 1.127,
+          "at_shift_2100rpm": 1.753
+        }
+      }
+    },
+    {
+      "filename": "kl_trans_whine.ogg",
+      "category": "loop",
+      "source": "kinglong",
+      "ss": 110.0,
+      "duration_sec": 3.5,
+      "size_bytes": 29105,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -16.0,
+      "applied_gain_db": 6.91,
+      "crossfade_sec": 0.35,
+      "description": "Clean ZF decel whine (bandpass 400-2400 Hz)"
+    },
+    {
+      "filename": "kl_air_hiss.ogg",
+      "category": "oneshot",
+      "source": "otokar",
+      "ss": 33.8,
+      "duration_sec": 1.28,
+      "size_bytes": 17098,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 7.23,
+      "description": "Pneumatic air brake / parking brake / ECAS kneel release hiss"
+    },
+    {
+      "filename": "kl_door_open.ogg",
+      "category": "oneshot",
+      "source": "otokar",
+      "ss": 71.0,
+      "duration_sec": 3.98,
+      "size_bytes": 41510,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 0.03,
+      "description": "Warning beeps + pneumatic hiss + door glide open"
+    },
+    {
+      "filename": "kl_door_close.ogg",
+      "category": "oneshot",
+      "source": "otokar",
+      "ss": 75.8,
+      "duration_sec": 3.58,
+      "size_bytes": 38488,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 0.41,
+      "description": "Warning beeps + pneumatic hiss + tight latch close"
+    },
+    {
+      "filename": "kl_pothole_thud.ogg",
+      "category": "oneshot",
+      "source": "kinglong",
+      "ss": 19.0,
+      "duration_sec": 0.829,
+      "size_bytes": 7584,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 3.77,
+      "description": "Hollow suspension bump / pothole body thud (zero metal rattle)"
+    },
+    {
+      "filename": "amman_validator_beep.ogg",
+      "category": "synthesized_chime",
+      "source": "python_synth",
+      "duration_sec": 0.09,
+      "size_bytes": 4574,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": -5.09,
+      "description": "NFC card-tap chirp (2400 Hz, 90 ms)"
+    },
+    {
+      "filename": "amman_stop_chime.ogg",
+      "category": "synthesized_chime",
+      "source": "python_synth",
+      "duration_sec": 0.9,
+      "size_bytes": 6887,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": -0.03,
+      "description": "Two-tone transit ding-dong (880 Hz -> 660 Hz, ~0.9 s)"
+    },
+    {
+      "filename": "cockpit_switch_click.ogg",
+      "category": "synthesized_chime",
+      "source": "python_synth",
+      "duration_sec": 0.035,
+      "size_bytes": 4577,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 5.64,
+      "description": "Tactile rocker-switch click (~35 ms)"
+    }
+  ]
+}

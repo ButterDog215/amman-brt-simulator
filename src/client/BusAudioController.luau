@@ -38,6 +38,7 @@ type AudioAnchors = {
 type LoopRig = {
 	CabinIdleHum: Sound?,
 	EngineIdle: Sound?,
+	EngineCruise: Sound?,
 	EngineLoad: Sound?,
 	TurboSpool: Sound?,
 	TransWhine: Sound?,
@@ -116,6 +117,7 @@ local function destroyLoopRig()
 	local soundList: { Sound? } = {
 		loops.CabinIdleHum,
 		loops.EngineIdle,
+		loops.EngineCruise,
 		loops.EngineLoad,
 		loops.TurboSpool,
 		loops.TransWhine,
@@ -232,6 +234,13 @@ local function fadeOutSound(sound: Sound?)
 	tween:Play()
 end
 
+local function getAirHissScale(): number
+	if isSeated and cameraMode == "DriverPOV" then
+		return BusConfig.Audio.Mix.InteriorAirMuffleScale
+	end
+	return 1.0
+end
+
 local function handleKneelStateTransition(nextState: unknown)
 	if typeof(nextState) ~= "string" or nextState == lastKneelState then
 		return
@@ -244,15 +253,16 @@ local function handleKneelStateTransition(nextState: unknown)
 		elseif isValidSoundId(cues.AirBrakeExhaust.SoundId) then cues.AirBrakeExhaust
 		else cues.ParkingBrakeHiss
 	local anchor = anchors.KneelRight or anchors.Brake
+	local airScale = getAirHissScale()
 
 	if nextState == "Kneeling" then
 		-- Pitched-down, slightly lengthened pneumatic air-exhaust hiss at right-side chassis
 		fadeOutSound(activeKneelSound)
-		activeKneelSound = playOneShot(cue, anchor, 0.95, 0.78, exteriorGroup)
+		activeKneelSound = playOneShot(cue, anchor, 0.95 * airScale, 0.78, exteriorGroup)
 	elseif nextState == "Raising" then
 		-- Softer, shorter pneumatic valve/fill hiss as air bags re-inflate
 		fadeOutSound(activeKneelSound)
-		activeKneelSound = playOneShot(cue, anchor, 0.55, 1.12, exteriorGroup)
+		activeKneelSound = playOneShot(cue, anchor, 0.55 * airScale, 1.12, exteriorGroup)
 	end
 end
 
@@ -336,6 +346,7 @@ local function bindToBus(bus: Model?)
 	loops = {
 		CabinIdleHum = createLoopSound("Loop_CabinIdleHum", cues.CabinIdleHum, anchors.Cabin, nil),
 		EngineIdle = createLoopSound("Loop_EngineIdle", cues.EngineIdle, anchors.Engine, exteriorGroup),
+		EngineCruise = createLoopSound("Loop_EngineCruise", cues.EngineCruise, anchors.Engine, exteriorGroup),
 		EngineLoad = createLoopSound("Loop_EngineLoad", cues.EngineLoad, anchors.Engine, exteriorGroup),
 		TurboSpool = createLoopSound("Loop_TurboSpool", cues.TurboSpool, anchors.Engine, exteriorGroup),
 		TransWhine = createLoopSound("Loop_TransWhine", cues.TransWhine, anchors.Engine, exteriorGroup),
@@ -355,26 +366,37 @@ local function handleStateSnapshot(nextSnap: BusStateSnapshot)
 
 	local cues = BusConfig.Audio.Cues
 
-	-- Pneumatic Doors (Front & Middle)
-	if nextSnap.FrontDoorOpen ~= prev.FrontDoorOpen then
-		playOneShot(cues.DoorPneumatic, anchors.FrontDoor, 1.0, nil, exteriorGroup)
-		if not nextSnap.FrontDoorOpen then
-			playOneShot(cues.DoorWarningBeep, anchors.FrontDoor, 1.0, 1.0, exteriorGroup)
+	-- Pneumatic Doors (Front & Middle): prefer dedicated DoorOpen/DoorClose clips, fallback to legacy pair
+	local function playDoorCue(anchor: Attachment?, isOpening: boolean)
+		if isOpening then
+			if isValidSoundId(cues.DoorOpen.SoundId) then
+				playOneShot(cues.DoorOpen, anchor, 1.0, nil, exteriorGroup)
+			else
+				playOneShot(cues.DoorPneumatic, anchor, 1.0, nil, exteriorGroup)
+			end
+		else
+			if isValidSoundId(cues.DoorClose.SoundId) then
+				playOneShot(cues.DoorClose, anchor, 1.0, nil, exteriorGroup)
+			else
+				playOneShot(cues.DoorPneumatic, anchor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorWarningBeep, anchor, 1.0, 1.0, exteriorGroup)
+			end
 		end
+	end
+
+	if nextSnap.FrontDoorOpen ~= prev.FrontDoorOpen then
+		playDoorCue(anchors.FrontDoor, nextSnap.FrontDoorOpen)
 		playSwitchClick()
 	end
 	if nextSnap.MiddleDoorOpen ~= prev.MiddleDoorOpen then
-		playOneShot(cues.DoorPneumatic, anchors.MidDoor, 1.0, nil, exteriorGroup)
-		if not nextSnap.MiddleDoorOpen then
-			playOneShot(cues.DoorWarningBeep, anchors.MidDoor, 1.0, 1.0, exteriorGroup)
-		end
+		playDoorCue(anchors.MidDoor, nextSnap.MiddleDoorOpen)
 		playSwitchClick()
 	end
 
-	-- Parking Brake valve hiss
+	-- Parking Brake valve hiss (muffled slightly inside DriverPOV, full clarity outside)
 	if nextSnap.ParkingBrakeOn ~= prev.ParkingBrakeOn then
 		local pitch = if nextSnap.ParkingBrakeOn then cues.ParkingBrakeHiss.PitchMax else cues.ParkingBrakeHiss.PitchMin
-		playOneShot(cues.ParkingBrakeHiss, anchors.Brake, 1.0, pitch, exteriorGroup)
+		playOneShot(cues.ParkingBrakeHiss, anchors.Brake, getAirHissScale(), pitch, exteriorGroup)
 		playSwitchClick()
 	end
 
@@ -495,30 +517,43 @@ local function stepAudioFrame(rawDt: number)
 		loops.CabinIdleHum.PlaybackSpeed = lerp(cues.CabinIdleHum.PitchMin, cues.CabinIdleHum.PitchMax, rpmNorm)
 	end
 
-	-- 2. Rear Diesel Engine Idle + Load Crossfade & Turbo Spool (EngineAudioAnchor)
+	-- 2. Rear Diesel Engine Idle + Cruise + Load Crossfade & Turbo Spool (EngineAudioAnchor)
+	-- Quiet ~2-year-old insulated King Long mix: near-silent idle inside DriverPOV,
+	-- subtle cruise drone under light throttle, deep 6-cyl roar under heavy load / hill climbs.
 	local crossT = math.clamp(
 		(rpm - mix.EngineCrossfadeStartRpm) / math.max(mix.EngineCrossfadeEndRpm - mix.EngineCrossfadeStartRpm, 1),
 		0,
 		1
 	)
-	local loadBlend = math.clamp(crossT * 0.75 + throttleLoad * 0.35, 0, 1)
+	local loadDrive = math.pow(math.clamp(throttleLoad, 0, 1), mix.ThrottleLoadExponent)
+	local loadBlend = math.clamp(crossT * 0.55 + loadDrive * 0.65, 0, 1)
 
 	if loops.EngineIdle then
-		loops.EngineIdle.Volume = cues.EngineIdle.BaseVolume * (1 - loadBlend * 0.65) * shiftDip
+		local idleCabScale = if inCabinPov then mix.InteriorIdleEngineScale else 1.0
+		loops.EngineIdle.Volume = cues.EngineIdle.BaseVolume * (1 - loadBlend * 0.72) * shiftDip * idleCabScale
 		loops.EngineIdle.PlaybackSpeed = lerp(cues.EngineIdle.PitchMin, cues.EngineIdle.PitchMax, rpmNorm)
 	end
+	if loops.EngineCruise then
+		local distFromPeak = math.abs(rpm - mix.EngineCruisePeakRpm) / math.max(mix.EngineCruiseBandRpm, 1)
+		local cruiseBell = math.clamp(1 - distFromPeak, 0, 1)
+		local cruiseCabScale = if inCabinPov then mix.InteriorCruiseEngineScale else 1.0
+		local cruiseVol = cruiseBell * (0.28 + 0.52 * throttleLoad) * (1 - loadDrive * 0.45) * shiftDip * cruiseCabScale
+		loops.EngineCruise.Volume = cues.EngineCruise.BaseVolume * cruiseVol
+		loops.EngineCruise.PlaybackSpeed = lerp(cues.EngineCruise.PitchMin, cues.EngineCruise.PitchMax, rpmNorm)
+	end
 	if loops.EngineLoad then
-		local loadVol = (0.18 + 0.82 * loadBlend) * (0.55 + 0.45 * throttleLoad) * shiftDip
+		local loadCabScale = if inCabinPov then mix.InteriorLoadEngineScale else 1.0
+		local loadVol = (0.06 + 0.94 * loadBlend) * (0.14 + 0.86 * loadDrive) * shiftDip * loadCabScale
 		loops.EngineLoad.Volume = cues.EngineLoad.BaseVolume * loadVol
 		loops.EngineLoad.PlaybackSpeed = lerp(cues.EngineLoad.PitchMin, cues.EngineLoad.PitchMax, rpmNorm)
 	end
 	if loops.TurboSpool then
-		local spoolIntensity = math.clamp(throttleLoad * (0.35 + 0.65 * rpmNorm), 0, 1) * (1 - 0.55 * shiftPulse)
+		local spoolIntensity = math.clamp(loadDrive * (0.35 + 0.65 * rpmNorm), 0, 1) * (1 - 0.55 * shiftPulse)
 		loops.TurboSpool.Volume = cues.TurboSpool.BaseVolume * spoolIntensity
 		loops.TurboSpool.PlaybackSpeed = lerp(cues.TurboSpool.PitchMin, cues.TurboSpool.PitchMax, throttleLoad * 0.6 + rpmNorm * 0.4)
 	end
 
-	-- 3. ZF Transmission / Decel Retarder Whine (EngineAudioAnchor)
+	-- 3. ZF Transmission / Decel Retarder Whine (EngineAudioAnchor, very subtle 10-15%)
 	if loops.TransWhine then
 		local speedNorm = math.clamp(speedKmh / math.max(BusConfig.Chassis.GovernorKmh, 1), 0, 1)
 		local isDeceling = (prevSpeedKmh - speedKmh) > (0.4 * dt) or brakePressure > 0.08
@@ -528,7 +563,7 @@ local function stepAudioFrame(rawDt: number)
 	end
 	prevSpeedKmh = speedKmh
 
-	-- 4. Suspension-Triggered Metallic Cabin Clanks (CabinAudioAnchor)
+	-- 4. Suspension-Triggered Hollow Body Thud (prefer PotholeThud, fallback to CabinClank)
 	local now = os.clock()
 	if bumpImpulse >= mix.BumpClankThreshold and (now - lastClankTime) >= mix.BumpClankCooldownSec then
 		lastClankTime = now
@@ -537,9 +572,10 @@ local function stepAudioFrame(rawDt: number)
 			0.18,
 			1.0
 		)
-		local clankPitch = lerp(cues.CabinClank.PitchMin, cues.CabinClank.PitchMax, math.random())
-		local cabinScale = if inCabinPov then 1.0 else 0.35
-		playOneShot(cues.CabinClank, anchors.Cabin, impactAlpha * cabinScale, clankPitch, nil)
+		local bumpCue = if isValidSoundId(cues.PotholeThud.SoundId) then cues.PotholeThud else cues.CabinClank
+		local bumpPitch = lerp(bumpCue.PitchMin, bumpCue.PitchMax, math.random())
+		local cabinScale = if inCabinPov then 1.0 else 0.40
+		playOneShot(bumpCue, anchors.Cabin, impactAlpha * cabinScale, bumpPitch, nil)
 	end
 
 	-- 5. Pneumatic Air-Brake Exhaust on releasing firm service braking (BrakeAudioAnchor)
@@ -552,7 +588,7 @@ local function stepAudioFrame(rawDt: number)
 		and (now - lastAirBrakeTime) >= mix.AirBrakeCooldownSec
 	then
 		lastAirBrakeTime = now
-		local exhaustScale = math.clamp(peakBrakePressure, 0.45, 1.0)
+		local exhaustScale = math.clamp(peakBrakePressure, 0.45, 1.0) * getAirHissScale()
 		playOneShot(cues.AirBrakeExhaust, anchors.Brake, exhaustScale, nil, exteriorGroup)
 		peakBrakePressure = 0
 	elseif brakePressure <= 0.02 and peakBrakePressure < mix.AirBrakeReleaseMinPeak then
@@ -572,6 +608,13 @@ end
 
 function BusAudioController.SetCameraMode(mode: CameraModeId)
 	cameraMode = mode
+end
+
+function BusAudioController.PlayCabinCue(cueName: "ValidatorBeep" | "StopChime")
+	local cue = BusConfig.Audio.Cues[cueName]
+	if cue then
+		playOneShot(cue, anchors.Cabin, 1.0, nil, nil)
+	end
 end
 
 function BusAudioController.Start()

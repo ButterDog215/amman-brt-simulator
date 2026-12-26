@@ -11,3 +11,6 @@ backups/
 *.blend
 *.blend1
 *.msi
+tools/audio_raw/
+*.mp3
+Sounds/
