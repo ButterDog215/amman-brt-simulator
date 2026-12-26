@@ -367,4 +367,32 @@ function Build-TracedAmmanSkyline([string]$fileName, [bool]$isCurb) {
 Build-TracedAmmanSkyline "decal_skyline_driver.png" $false
 Build-TracedAmmanSkyline "decal_skyline_curb.png"   $true
 
-Write-Host "ALL PASS 8e BRANDING PNG TEXTURES GENERATED!"
+# ==============================================================================
+# FIX 2 (M2.1 Pass 3d): decal_mudflap_kinglong.png (512 x 256 px RGBA)
+#   Exact authentic King Long hollow oval + swept wing / "人" emblem (#E6E8EC)
+# ==============================================================================
+$bmp, $g = New-Canvas 512 256
+$klBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 230, 232, 236))
+$cx = 256.0; $cy = 128.0; $sc = 182.0
+
+# 1. Outer oval ring (semi-axes 1.00 x 0.62) minus hollow inner oval (0.86 x 0.49)
+$g.FillEllipse($klBrush, ($cx - 1.00 * $sc), ($cy - 0.62 * $sc), (2.00 * $sc), (1.24 * $sc))
+$g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+$g.FillEllipse($clearBrush, ($cx - 0.86 * $sc), ($cy - 0.49 * $sc), (1.72 * $sc), (0.98 * $sc))
+$g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceOver
+
+# 2. Inner sculpted King Long swept wing / "人" motif (exact M1_Brand_Emblems3D normalized coords)
+$wingNorm = @(
+    @(-0.24,  0.34), @( 0.18,  0.34), @(-0.10,  0.06), @( 0.20,  0.06),
+    @( 0.34,  0.01), @( 0.76, -0.30), @( 0.42, -0.52), @(-0.14, -0.07),
+    @(-0.30, -0.04), @(-0.68, -0.03), @(-0.46,  0.16)
+)
+$wingPts = New-Object System.Collections.Generic.List[System.Drawing.PointF]
+foreach ($p in $wingNorm) {
+    $wingPts.Add((New-Object System.Drawing.PointF(($cx + $p[0] * $sc), ($cy - $p[1] * $sc))))
+}
+$g.FillPolygon($klBrush, $wingPts.ToArray())
+$klBrush.Dispose()
+Save-Canvas $bmp $g "decal_mudflap_kinglong.png"
+
+Write-Host "ALL BRANDING PNG TEXTURES GENERATED!"
