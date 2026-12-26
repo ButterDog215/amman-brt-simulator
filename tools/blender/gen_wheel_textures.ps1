@@ -105,27 +105,87 @@ function Draw-CurvedText($g, [string]$text, [System.Drawing.Font]$font, [System.
     $sf.Dispose()
 }
 
-# Helper: draw stylized mini Michelin Man silhouette at angle $degPos (0 = 12 o'clock)
-function Draw-Bibendum($g, [float]$cx, [float]$cy, [float]$r, [float]$degPos, [System.Drawing.Brush]$brush) {
+# Helper: draw recognizable waving Michelin Man (Bibendum) upper-body bust at angle $degPos (0 = 12 o'clock)
+# Local coords: +u = right toward 'M', +v = radially outward/up (mapped to GDI+ y = -v)
+function Draw-Bibendum($g, [float]$cx, [float]$cy, [float]$r, [float]$degPos, [System.Drawing.Color]$fillCol, [System.Drawing.Color]$creaseCol) {
     $rad = ($degPos - 90.0) * [Math]::PI / 180.0
     $px = $cx + $r * [Math]::Cos($rad)
     $py = $cy + $r * [Math]::Sin($rad)
+
+    $fillBr   = New-Object System.Drawing.SolidBrush($fillCol)
+    $creaseBr = New-Object System.Drawing.SolidBrush($creaseCol)
+    $creasePen = New-Object System.Drawing.Pen($creaseCol, 3.8)
+    $creasePen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+    $creasePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $creasePen.EndCap   = [System.Drawing.Drawing2D.LineCap]::Round
+
     $state = $g.Save()
     $g.TranslateTransform($px, $py)
     $g.RotateTransform($degPos)
-    # Head
-    $g.FillEllipse($brush, -12.0, -34.0, 24.0, 20.0)
-    # Torso (3 stacked tire rings)
-    $g.FillEllipse($brush, -18.0, -16.0, 36.0, 14.0)
-    $g.FillEllipse($brush, -20.0, -4.0,  40.0, 15.0)
-    $g.FillEllipse($brush, -17.0, 9.0,   34.0, 14.0)
-    # Raised right arm + left arm
-    $g.FillEllipse($brush, -30.0, -20.0, 18.0, 10.0)
-    $g.FillEllipse($brush, 12.0,  -26.0, 20.0, 10.0)
-    # Legs
-    $g.FillEllipse($brush, -15.0, 20.0, 13.0, 16.0)
-    $g.FillEllipse($brush, 2.0,   20.0, 13.0, 16.0)
+
+    # Helper to draw an outlined puff centered at (u, v) with optional tilt
+    $drawPuff = {
+        param([float]$u, [float]$v, [float]$w, [float]$h, [float]$rot)
+        $st = $g.Save()
+        $g.TranslateTransform($u, -$v)
+        if ($rot -ne 0.0) { $g.RotateTransform($rot) }
+        $g.FillEllipse($fillBr, (-$w * 0.5), (-$h * 0.5), $w, $h)
+        $g.DrawEllipse($creasePen, (-$w * 0.5), (-$h * 0.5), $w, $h)
+        $g.Restore($st)
+    }
+
+    # 1. Broad Segmented Chest & Shoulders (back-to-front)
+    & $drawPuff  38.0 -22.0 24.0 26.0  12.0   # Right-side shoulder puff
+    & $drawPuff   8.0 -28.0 74.0 32.0   0.0   # Lower wide rounded torso roll
+    & $drawPuff  10.0 -10.0 64.0 28.0   0.0   # Upper chest/shoulder roll
+
+    # 2. Segmented Waving Left-Side Arm (4 tilted tire-ring puffs marching up-left!)
+    & $drawPuff -18.0 -14.0 22.0 15.0  42.0
+    & $drawPuff -27.0  -5.0 22.0 15.0  46.0
+    & $drawPuff -35.0   5.0 21.0 14.0  52.0
+    & $drawPuff -42.0  15.0 20.0 14.0  56.0
+
+    # Open Waving Hand at (-46, +32): 4 fingers + thumb + rounded palm
+    $stH = $g.Save()
+    $g.TranslateTransform(-46.0, -30.0)
+    $g.RotateTransform(-16.0)
+    # 4 close vertical fingers
+    foreach ($fx in @(-9.0, -4.0, 1.0, 6.0)) {
+        $g.FillEllipse($fillBr,   ($fx - 2.6), -18.0, 5.2, 16.0)
+        $g.DrawEllipse($creasePen, ($fx - 2.6), -18.0, 5.2, 16.0)
+    }
+    # Outward-pointing thumb on right side of waving hand
+    $stT = $g.Save()
+    $g.TranslateTransform(10.0, -4.0)
+    $g.RotateTransform(38.0)
+    $g.FillEllipse($fillBr,   -3.0, -8.5, 6.0, 13.0)
+    $g.DrawEllipse($creasePen, -3.0, -8.5, 6.0, 13.0)
+    $g.Restore($stT)
+    # Rounded palm
+    $g.FillEllipse($fillBr,   -11.5, -6.0, 23.0, 17.0)
+    $g.DrawEllipse($creasePen, -11.5, -6.0, 23.0, 17.0)
+    $g.Restore($stH)
+
+    # 3. Iconic Round Head with Top Crown Dimple & Cheerful Face
+    & $drawPuff  10.0  35.0 11.0  9.0   0.0   # Signature top crown bump
+    & $drawPuff  10.0  22.0 32.0 28.0   0.0   # Upper head dome
+    & $drawPuff  10.0  12.0 42.0 26.0   0.0   # Lower cheeks
+    # Blend inner head fill cleanly so dome + cheeks read as one plump face
+    $g.FillEllipse($fillBr, (10.0 - 14.0), -(21.0 + 11.0), 28.0, 22.0)
+
+    # Face Details: Two crisp vertical oval eyes + tiny catchlights + cheerful curved smile
+    $g.FillEllipse($creaseBr, (4.0  - 2.8), -(20.0 + 4.8), 5.6, 9.6)
+    $g.FillEllipse($creaseBr, (16.0 - 2.8), -(20.0 + 4.8), 5.6, 9.6)
+    $g.FillEllipse($fillBr,   (4.8  - 1.0), -(22.0 + 1.0), 2.0, 2.0)
+    $g.FillEllipse($fillBr,   (16.8 - 1.0), -(22.0 + 1.0), 2.0, 2.0)
+    $smilePen = New-Object System.Drawing.Pen($creaseCol, 3.2)
+    $smilePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $smilePen.EndCap   = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawBezier($smilePen, 1.5, -10.5, 6.0, -6.0, 14.0, -6.0, 18.5, -10.5)
+    $smilePen.Dispose()
+
     $g.Restore($state)
+    $fillBr.Dispose(); $creaseBr.Dispose(); $creasePen.Dispose()
 }
 
 # ==============================================================================
@@ -189,9 +249,9 @@ $cCartE = [System.Drawing.Color]::FromArgb(56, 60, 66)
 $cCartB = [System.Drawing.Color]::FromArgb(162, 162, 162)
 $cCartBE = [System.Drawing.Color]::FromArgb(186, 186, 186)
 
-# Top 12 o'clock (-38..+38), Lower-Right 4 o'clock (+95..+155), Lower-Left 8 o'clock (-155..-95)
-Draw-Cartouche $gD $cx $cy 798 92 -38 38  $cCartD $cCartE 3
-Draw-Cartouche $gB $cx $cy 798 92 -38 38  $cCartB $cCartBE 3
+# Top 12 o'clock (-41..+38), Lower-Right 4 o'clock (+95..+155), Lower-Left 8 o'clock (-155..-95)
+Draw-Cartouche $gD $cx $cy 798 96 -41 38  $cCartD $cCartE 3
+Draw-Cartouche $gB $cx $cy 798 96 -41 38  $cCartB $cCartBE 3
 
 Draw-Cartouche $gD $cx $cy 792 84  95 155 $cCartD $cCartE 3
 Draw-Cartouche $gB $cx $cy 792 84  95 155 $cCartB $cCartBE 3
@@ -211,9 +271,9 @@ $fSize  = New-Object System.Drawing.Font("Arial",       58, [System.Drawing.Font
 $fSmall = New-Object System.Drawing.Font("Arial",       26, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
 $fMicro = New-Object System.Drawing.Font("Arial",       20, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
 
-# TOP (12 o'clock): Mini Michelin Man at -30 deg + bold slanted "MICHELIN" across -18..+32 deg
-Draw-Bibendum $gD $cx $cy 798 -30.0 $bTxtD
-Draw-Bibendum $gB $cx $cy 798 -30.0 $bTxtB
+# TOP (12 o'clock): Waving Michelin Man (Bibendum) bust at -31 deg + bold slanted "MICHELIN" across -18..+32 deg
+Draw-Bibendum $gD $cx $cy 796 -31.0 ([System.Drawing.Color]::FromArgb(82, 86, 92)) ([System.Drawing.Color]::FromArgb(21, 23, 26))
+Draw-Bibendum $gB $cx $cy 796 -31.0 ([System.Drawing.Color]::FromArgb(220, 220, 220)) ([System.Drawing.Color]::FromArgb(48, 48, 48))
 Draw-CurvedText $gD "MICHELIN" $fBig $bTxtD $cx $cy 798  7.0 54.0 $false -0.18
 Draw-CurvedText $gB "MICHELIN" $fBig $bTxtB $cx $cy 798  7.0 54.0 $false -0.18
 
