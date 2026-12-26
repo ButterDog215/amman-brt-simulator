@@ -52,8 +52,10 @@ local cabinMuffleEq: EqualizerSoundEffect? = nil
 
 local boundBus: Model? = nil
 local boundBusId: string? = nil
+local boundGeneration = 0
 local anchors: AudioAnchors = {}
 local loops: LoopRig = {}
+local preloadedCues: { Sound } = {}
 local tellTaleL: BasePart? = nil
 local tellTaleR: BasePart? = nil
 
@@ -137,7 +139,48 @@ local function destroyLoopRig()
 			end)
 		end
 	end
+	for _, cueSound in ipairs(preloadedCues) do
+		if cueSound then
+			pcall(function()
+				cueSound:Stop()
+				cueSound:Destroy()
+			end)
+		end
+	end
+	table.clear(preloadedCues)
 	loops = {}
+end
+
+local function createPreloadedCue(
+	name: string,
+	cue: AudioCueSpec,
+	parent: Attachment?,
+	group: SoundGroup?
+): Sound?
+	if not parent or not isValidSoundId(cue.SoundId) then
+		return nil
+	end
+
+	local existing = parent:FindFirstChild(name)
+	if existing and existing:IsA("Sound") then
+		existing:Destroy()
+	end
+
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = cue.SoundId
+	sound.Looped = false
+	sound.Volume = cue.BaseVolume
+	sound.PlaybackSpeed = cue.PitchMin
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = cue.RollOffMinDistance
+	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if group then
+		sound.SoundGroup = group
+	end
+	sound.Parent = parent
+	table.insert(preloadedCues, sound)
+	return sound
 end
 
 local function createLoopSound(
@@ -293,26 +336,27 @@ local function bindToBus(bus: Model?)
 	if bus == boundBus and bus ~= nil then
 		return
 	end
-	if kneelStateConn then
-		kneelStateConn:Disconnect()
-		kneelStateConn = nil
-	end
-	fadeOutSound(activeKneelSound)
-	activeKneelSound = nil
-	destroyLoopRig()
-	boundBus = bus
-	boundBusId = nil
-	anchors = {}
-	tellTaleL = nil
-	tellTaleR = nil
-	lastBlinkLit = false
-	lastKneelState = "Level"
 
 	if not bus then
+		boundGeneration += 1
+		if kneelStateConn then
+			kneelStateConn:Disconnect()
+			kneelStateConn = nil
+		end
+		fadeOutSound(activeKneelSound)
+		activeKneelSound = nil
+		destroyLoopRig()
+		boundBus = nil
+		boundBusId = nil
+		anchors = {}
+		tellTaleL = nil
+		tellTaleR = nil
+		lastBlinkLit = false
+		lastKneelState = "Level"
 		return
 	end
-	boundBusId = bus:GetAttribute("BusId") :: string?
 
+	-- Replication guard: do NOT lock boundBus until ChassisRoot and all spatial anchors have replicated
 	local root = bus.PrimaryPart or bus:FindFirstChild("ChassisRoot")
 	if not root or not root:IsA("BasePart") then
 		return
@@ -323,14 +367,49 @@ local function bindToBus(bus: Model?)
 		return if inst and inst:IsA("Attachment") then inst else nil
 	end
 
+	local engineAtt = findAtt("EngineAudioAnchor")
+	local cabinAtt = findAtt("CabinAudioAnchor")
+	local brakeAtt = findAtt("BrakeAudioAnchor")
+	local kneelAtt = findAtt("KneelAudioAnchor")
+	local frontDoorAtt = findAtt("FrontDoorAudioAnchor")
+	local midDoorAtt = findAtt("MidDoorAudioAnchor")
+	local cockpitAtt = findAtt("CockpitAudioAnchor")
+
+	local anchorCount = 0
+	for _, att in ipairs({ engineAtt, cabinAtt, brakeAtt, kneelAtt, frontDoorAtt, midDoorAtt, cockpitAtt } :: { Attachment? }) do
+		if att then
+			anchorCount += 1
+		end
+	end
+	if not engineAtt or not cabinAtt or anchorCount < 7 then
+		return
+	end
+
+	if kneelStateConn then
+		kneelStateConn:Disconnect()
+		kneelStateConn = nil
+	end
+	fadeOutSound(activeKneelSound)
+	activeKneelSound = nil
+	destroyLoopRig()
+
+	boundGeneration += 1
+	local myGen = boundGeneration
+	boundBus = bus
+	boundBusId = bus:GetAttribute("BusId") :: string?
+	tellTaleL = nil
+	tellTaleR = nil
+	lastBlinkLit = false
+	lastKneelState = "Level"
+
 	anchors = {
-		Engine = findAtt("EngineAudioAnchor"),
-		Cabin = findAtt("CabinAudioAnchor"),
-		Brake = findAtt("BrakeAudioAnchor"),
-		KneelRight = findAtt("KneelAudioAnchor"),
-		FrontDoor = findAtt("FrontDoorAudioAnchor"),
-		MidDoor = findAtt("MidDoorAudioAnchor"),
-		Cockpit = findAtt("CockpitAudioAnchor"),
+		Engine = engineAtt,
+		Cabin = cabinAtt,
+		Brake = brakeAtt,
+		KneelRight = kneelAtt,
+		FrontDoor = frontDoorAtt,
+		MidDoor = midDoorAtt,
+		Cockpit = cockpitAtt,
 	}
 
 	local initialKneelState = bus:GetAttribute("KneelState")
@@ -358,6 +437,55 @@ local function bindToBus(bus: Model?)
 		TurboSpool = createLoopSound("Loop_TurboSpool", cues.TurboSpool, anchors.Engine, exteriorGroup),
 		TransWhine = createLoopSound("Loop_TransWhine", cues.TransWhine, anchors.Engine, exteriorGroup),
 	}
+
+	-- Pre-instantiate all wired one-shot cues on their 3D anchors so Explorer shows them and Roblox preloads immediately
+	createPreloadedCue("Cue_PotholeThud", cues.PotholeThud, anchors.Brake, nil)
+	createPreloadedCue("Cue_AirBrakeExhaust", cues.AirBrakeExhaust, anchors.Brake, exteriorGroup)
+	createPreloadedCue("Cue_KneelAirDump", cues.KneelAirDump, anchors.KneelRight, exteriorGroup)
+	createPreloadedCue("Cue_DoorOpen", cues.DoorOpen, anchors.FrontDoor, exteriorGroup)
+	createPreloadedCue("Cue_DoorClose", cues.DoorClose, anchors.FrontDoor, exteriorGroup)
+	createPreloadedCue("Cue_ValidatorBeep", cues.ValidatorBeep, anchors.FrontDoor, nil)
+	createPreloadedCue("Cue_StopChime", cues.StopChime, anchors.Cabin, nil)
+	createPreloadedCue("Cue_SwitchClick", cues.SwitchClick, anchors.Cockpit, nil)
+
+	local boundCount = #preloadedCues
+	for _, snd in ipairs({
+		loops.CabinIdleHum,
+		loops.EngineIdle,
+		loops.EngineCruise,
+		loops.EngineLoad,
+		loops.TurboSpool,
+		loops.TransWhine,
+	} :: { Sound? }) do
+		if snd then
+			boundCount += 1
+		end
+	end
+
+	print(`[BusAudio] Bound {boundCount} sounds on {bus.Name} (Anchors: {anchorCount})`)
+
+	-- After 2s, verify engine loops loaded (catches Roblox private-audio permission blocks immediately)
+	task.delay(2.0, function()
+		if boundGeneration ~= myGen or boundBus ~= bus then
+			return
+		end
+		local unloaded: { string } = {}
+		local engineChecks: { { Name: string, Sound: Sound? } } = {
+			{ Name = "EngineIdle", Sound = loops.EngineIdle },
+			{ Name = "EngineCruise", Sound = loops.EngineCruise },
+			{ Name = "EngineLoad", Sound = loops.EngineLoad },
+			{ Name = "TransWhine", Sound = loops.TransWhine },
+		}
+		for _, item in ipairs(engineChecks) do
+			local snd = item.Sound
+			if snd and not snd.IsLoaded then
+				table.insert(unloaded, `{item.Name}={snd.SoundId}`)
+			end
+		end
+		if #unloaded > 0 then
+			warn(`[BusAudio] Unloaded engine SoundIds after 2s (check Roblox audio permissions): {table.concat(unloaded, ", ")}`)
+		end
+	end)
 end
 
 local function handleStateSnapshot(nextSnap: BusStateSnapshot)
