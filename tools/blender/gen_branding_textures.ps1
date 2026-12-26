@@ -395,4 +395,48 @@ $g.FillPolygon($klBrush, $wingPts.ToArray())
 $klBrush.Dispose()
 Save-Canvas $bmp $g "decal_mudflap_kinglong.png"
 
+# ==============================================================================
+# STEP 0 (M2.2 Pass 1): decal_amman_side.png (1024 x 880 px RGBA)
+#   Oversized overlapping stacked lockup: ultra-bold "عمّان" behind + 26px
+#   transparent knockout gap + tall condensed "AMMAN" in front!
+# ==============================================================================
+$bmp, $g = New-Canvas 1024 880
+
+# 1. Top Layer (Behind): Giant ultra-bold connected RTL "عمّان" (~370 px, y=30..530)
+$fAmmanAr = New-Object System.Drawing.Font("Segoe UI", 370, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$g.DrawString($AR_AMMAN, $fAmmanAr, $whiteBrush, (New-Object System.Drawing.RectangleF(40, 10, 944, 520)), (Make-RTLFormat))
+$fAmmanAr.Dispose()
+
+# 2. Build GraphicsPath for tall condensed "AMMAN" overlapping ~85 px into bottom of "عمّان"
+#    Draw via GraphicsPath stretched horizontally to match "عمّان" width (x=85..939, y=435..835)
+$gp = New-Object System.Drawing.Drawing2D.GraphicsPath
+$ff = New-Object System.Drawing.FontFamily("Impact")
+$sfCenter = Make-LTRFormat
+$gp.AddString("AMMAN", $ff, [int][System.Drawing.FontStyle]::Regular, 340.0, (New-Object System.Drawing.PointF(512, 640)), $sfCenter)
+# Scale path bounds cleanly into x=85..939 (w=854), y=435..835 (h=400)
+$b = $gp.GetBounds()
+$sx = 854.0 / [Math]::Max($b.Width, 1.0)
+$sy = 400.0 / [Math]::Max($b.Height, 1.0)
+$matP = New-Object System.Drawing.Drawing2D.Matrix
+$matP.Translate(85.0, 435.0)
+$matP.Scale($sx, $sy)
+$matP.Translate(-$b.X, -$b.Y)
+$gp.Transform($matP)
+$matP.Dispose()
+
+# 3. Knockout Cutout Stroke (CompositingMode.SourceCopy, alpha=0, 26 px thick)
+$g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+$koPen = New-Object System.Drawing.Pen([System.Drawing.Color]::Transparent, 28.0)
+$koPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+$g.DrawPath($koPen, $gp)
+$g.FillPath($clearBrush, $gp)
+$koPen.Dispose()
+
+# 4. Crisp White "AMMAN" centered cleanly inside the knockout border
+$g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceOver
+$g.FillPath($whiteBrush, $gp)
+
+$gp.Dispose(); $ff.Dispose(); $sfCenter.Dispose()
+Save-Canvas $bmp $g "decal_amman_side.png"
+
 Write-Host "ALL BRANDING PNG TEXTURES GENERATED!"
