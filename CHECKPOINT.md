@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: **M1.8 (Hybrid Real-World Audio Bank + Dynamic Tunnel Acoustics)** 100% complete (`M1.8a`–`M1.8h`: zero-beep front door open/close, crisp `0.40 s` full-stop brake puff, persistent `PlaybackRegion` 50/50 `1.20 Hz` blinker relay, `130 m` test-pad concrete tunnel + live `TunnelReverb` & concrete EQ boost, `backup/M1.8h-20261226`).
+Completed: **M1.8i — Real-World Door Timing & Audio Sync + Soft-Attack Full-Stop Brake Hiss** (`ValveDelaySeconds = 0.15`, `FrontDoor = 1.65s/2.10s`, `MiddleDoor = 2.20s/2.80s` + `0.50s` beep lead, exact `PlaybackRegion`+`PlaybackSpeed` audio fit with `0.08s` tail fade, and `0.08s`/`0.16s`/`0.18s` soft-attack `AirBrakeExhaust` at `BaseVolume = 0.38`, `backup/M1.8i-20261226`).
 Next: **M2.0 — Blender King Long XMQ6127AGW Exterior Shell** (`tools/blender/01_exterior_shell.py` importing `bus_dimensions.py`).

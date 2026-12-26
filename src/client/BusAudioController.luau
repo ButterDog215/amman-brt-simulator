@@ -360,30 +360,31 @@ local function handleStateSnapshot(nextSnap: BusStateSnapshot)
 
 	local cues = BusConfig.Audio.Cues
 
-	-- Front entrance door: soft pneumatic hiss only (NO warning beep on Amman King Long front door)
+	-- Front entrance door: soft pneumatic hiss + latch synced to 1.80s open / 2.25s close (ZERO warning beep)
+	local doorFade = BusConfig.Audio.Mix.DoorTailFadeSec
 	if nextSnap.FrontDoorOpen ~= prev.FrontDoorOpen then
 		local frontCue = if nextSnap.FrontDoorOpen then cues.FrontDoorOpen else cues.FrontDoorClose
 		if isValidSoundId(frontCue.SoundId) then
-			playOneShot(frontCue, anchors.FrontDoor, 1.0, nil, exteriorGroup)
+			playOneShot(frontCue, anchors.FrontDoor, 1.0, nil, exteriorGroup, doorFade)
 		else
-			playOneShot(cues.DoorPneumatic, anchors.FrontDoor, 1.0, nil, exteriorGroup)
+			playOneShot(cues.DoorPneumatic, anchors.FrontDoor, 1.0, nil, exteriorGroup, doorFade)
 		end
 		playSwitchClick()
 	end
 
-	-- Middle exit door: dedicated kl_door_open / kl_door_close with warning beeps
+	-- Middle exit door: synced to 2.35s open / 3.30s close (including 0.50s warning beep lead)
 	if nextSnap.MiddleDoorOpen ~= prev.MiddleDoorOpen then
 		if nextSnap.MiddleDoorOpen then
 			if isValidSoundId(cues.DoorOpen.SoundId) then
-				playOneShot(cues.DoorOpen, anchors.MidDoor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorOpen, anchors.MidDoor, 1.0, nil, exteriorGroup, doorFade)
 			else
-				playOneShot(cues.DoorPneumatic, anchors.MidDoor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorPneumatic, anchors.MidDoor, 1.0, nil, exteriorGroup, doorFade)
 			end
 		else
 			if isValidSoundId(cues.DoorClose.SoundId) then
-				playOneShot(cues.DoorClose, anchors.MidDoor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorClose, anchors.MidDoor, 1.0, nil, exteriorGroup, doorFade)
 			else
-				playOneShot(cues.DoorPneumatic, anchors.MidDoor, 1.0, nil, exteriorGroup)
+				playOneShot(cues.DoorPneumatic, anchors.MidDoor, 1.0, nil, exteriorGroup, doorFade)
 				playOneShot(cues.DoorWarningBeep, anchors.MidDoor, 1.0, 1.0, exteriorGroup)
 			end
 		end
@@ -644,7 +645,16 @@ local function stepAudioFrame(rawDt: number)
 		lastAirBrakeTime = now
 		brakeStopArmed = false
 		brakedSinceArmed = false
-		playOneShot(cues.AirBrakeExhaust, anchors.Brake, getAirHissScale(), nil, exteriorGroup, 0.07)
+		BusAudioHelpers.PlayEnvelopeOneShot(
+			cues.AirBrakeExhaust,
+			anchors.Brake,
+			getAirHissScale(),
+			nil,
+			exteriorGroup,
+			mix.AirBrakeAttackSec,
+			mix.AirBrakeHoldSec,
+			mix.AirBrakeReleaseSec
+		)
 	end
 end
 

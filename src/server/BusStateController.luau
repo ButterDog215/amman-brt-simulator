@@ -25,6 +25,8 @@ type BusStateSnapshot = Remotes.BusStateSnapshot
 type ManagedBus = {
 	Handle: GrayboxBusHandle,
 	State: BusStateSnapshot,
+	FrontDoorAnimGen: number,
+	MidDoorAnimGen: number,
 }
 
 -- Visual lamp & switch colors
@@ -87,6 +89,34 @@ local function animateDoorPair(pair: DoorLeafPair, open: boolean, duration: numb
 
 	TweenService:Create(pair.LeftWeld, tweenInfo, { C0 = targetL }):Play()
 	TweenService:Create(pair.RightWeld, tweenInfo, { C0 = targetR }):Play()
+end
+
+local function scheduleDoorAnimation(managed: ManagedBus, isFront: boolean, open: boolean)
+	local doorCfg = BusConfig.Doors
+	local pair = if isFront then managed.Handle.FrontDoor else managed.Handle.MiddleDoor
+	local duration = if isFront
+		then (if open then doorCfg.FrontDoorOpenSeconds else doorCfg.FrontDoorCloseSeconds)
+		else (if open then doorCfg.MiddleDoorOpenSeconds else doorCfg.MiddleDoorCloseSeconds)
+	local delaySec = if (not isFront and not open)
+		then doorCfg.CloseWarningChimeLeadSeconds
+		else doorCfg.ValveDelaySeconds
+
+	local nextGen: number
+	if isFront then
+		managed.FrontDoorAnimGen += 1
+		nextGen = managed.FrontDoorAnimGen
+	else
+		managed.MidDoorAnimGen += 1
+		nextGen = managed.MidDoorAnimGen
+	end
+
+	task.delay(delaySec, function()
+		local currentGen = if isFront then managed.FrontDoorAnimGen else managed.MidDoorAnimGen
+		if currentGen ~= nextGen then
+			return
+		end
+		animateDoorPair(pair, open, duration)
+	end)
 end
 
 local function applyBlinkVisuals(managed: ManagedBus)
@@ -238,26 +268,14 @@ local function handleBusAction(player: Player, actionId: unknown, requestedBusId
 		if state.FrontDoorOpen or getBusSpeedKmh(managed) <= BusConfig.Doors.MaxSpeedToOpenKmh then
 			state.FrontDoorOpen = not state.FrontDoorOpen
 			state.DoorInterlockActive = state.FrontDoorOpen or state.MiddleDoorOpen
-			animateDoorPair(
-				managed.Handle.FrontDoor,
-				state.FrontDoorOpen,
-				if state.FrontDoorOpen
-					then BusConfig.Doors.FrontDoorOpenSeconds * 0.55
-					else BusConfig.Doors.FrontDoorCloseSeconds * 0.55
-			)
+			scheduleDoorAnimation(managed, true, state.FrontDoorOpen)
 			changed = true
 		end
 	elseif actionId == "ToggleMiddleDoor" then
 		if state.MiddleDoorOpen or getBusSpeedKmh(managed) <= BusConfig.Doors.MaxSpeedToOpenKmh then
 			state.MiddleDoorOpen = not state.MiddleDoorOpen
 			state.DoorInterlockActive = state.FrontDoorOpen or state.MiddleDoorOpen
-			animateDoorPair(
-				managed.Handle.MiddleDoor,
-				state.MiddleDoorOpen,
-				if state.MiddleDoorOpen
-					then BusConfig.Doors.MiddleDoorOpenSeconds * 0.55
-					else BusConfig.Doors.MiddleDoorCloseSeconds * 0.55
-			)
+			scheduleDoorAnimation(managed, false, state.MiddleDoorOpen)
 			changed = true
 		end
 	elseif actionId == "ToggleHeadlights" then
@@ -385,6 +403,8 @@ function BusStateController.RegisterBus(handle: GrayboxBusHandle)
 	local managed: ManagedBus = {
 		Handle = handle,
 		State = initialState,
+		FrontDoorAnimGen = 0,
+		MidDoorAnimGen = 0,
 	}
 
 	buses[handle.BusId] = managed
@@ -398,13 +418,7 @@ function BusStateController.RegisterBus(handle: GrayboxBusHandle)
 		if state.FrontDoorOpen or getBusSpeedKmh(managed) <= BusConfig.Doors.MaxSpeedToOpenKmh then
 			state.FrontDoorOpen = not state.FrontDoorOpen
 			state.DoorInterlockActive = state.FrontDoorOpen or state.MiddleDoorOpen
-			animateDoorPair(
-				managed.Handle.FrontDoor,
-				state.FrontDoorOpen,
-				if state.FrontDoorOpen
-					then BusConfig.Doors.FrontDoorOpenSeconds * 0.55
-					else BusConfig.Doors.FrontDoorCloseSeconds * 0.55
-			)
+			scheduleDoorAnimation(managed, true, state.FrontDoorOpen)
 			applyAllVisuals(managed, false)
 			broadcastState(managed)
 		end

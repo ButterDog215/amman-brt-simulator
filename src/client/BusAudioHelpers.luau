@@ -281,4 +281,66 @@ function BusAudioHelpers.FadeOutSound(sound: Sound?, durationSec: number?, keepA
 	return tween
 end
 
+-- Soft attack-hold-release one-shot (used for gentle pneumatic air-brake stop vent with zero pop)
+function BusAudioHelpers.PlayEnvelopeOneShot(
+	cue: AudioCueSpec,
+	parent: Attachment?,
+	volumeScale: number,
+	pitchOverride: number?,
+	group: SoundGroup?,
+	attackSec: number,
+	holdSec: number,
+	releaseSec: number
+): Sound?
+	if not parent or not BusAudioHelpers.IsValidSoundId(cue.SoundId) then
+		return nil
+	end
+	local targetVol = cue.BaseVolume * math.clamp(volumeScale, 0, 1.5)
+	if targetVol <= 0.002 then
+		return nil
+	end
+
+	local pitch = if pitchOverride ~= nil
+		then pitchOverride
+		else BusAudioHelpers.Lerp(cue.PitchMin, cue.PitchMax, math.random())
+
+	local sound = Instance.new("Sound")
+	sound.Name = "BusAudioEnvelopeShot"
+	sound.SoundId = cue.SoundId
+	sound.Looped = false
+	sound.Volume = 0
+	sound.PlaybackSpeed = math.max(0.25, pitch)
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = cue.RollOffMinDistance
+	sound.RollOffMaxDistance = cue.RollOffMaxDistance
+	if cue.PlaybackRegionMin ~= nil and cue.PlaybackRegionMax ~= nil and cue.PlaybackRegionMax > cue.PlaybackRegionMin then
+		sound.PlaybackRegionsEnabled = true
+		sound.PlaybackRegion = NumberRange.new(cue.PlaybackRegionMin, cue.PlaybackRegionMax)
+	end
+	if group then
+		sound.SoundGroup = group
+	end
+	sound.Parent = parent
+
+	local ok = pcall(function()
+		sound:Play()
+	end)
+	if not ok then
+		sound:Destroy()
+		return nil
+	end
+
+	TweenService:Create(sound, TweenInfo.new(attackSec, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Volume = targetVol,
+	}):Play()
+
+	task.delay(attackSec + holdSec, function()
+		if sound.Parent then
+			BusAudioHelpers.FadeOutSound(sound, releaseSec, false)
+		end
+	end)
+	Debris:AddItem(sound, attackSec + holdSec + releaseSec + 0.5)
+	return sound
+end
+
 return BusAudioHelpers
