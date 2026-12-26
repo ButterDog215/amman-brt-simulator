@@ -100,4 +100,44 @@ $g.DrawString("EMERGENCY EXIT / SORTIE DE SECOURS", $fEn, $whiteBr, (New-Object 
 $fAr.Dispose(); $fEn.Dispose(); $sfRtl.Dispose(); $sfLtr.Dispose()
 Save-Png $bmp $g "roof_hatch_decal.png"
 
+# ==============================================================================
+# 4. ac_duct_vents.png (1024 x 512 — 5x5 clusters of rounded-rect AC louver slots)
+# ==============================================================================
+$bmp, $g = New-Canvas24 1024 512 ([System.Drawing.Color]::FromArgb(196, 200, 204)) # #C4C8CC
+$slotBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(46, 50, 54))
+$rimPen    = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(158, 162, 166), 3)
+
+# 2 rhythmic 5x5 louver cluster banks per tile (seamless horizontal repeat along bus Y)
+foreach ($bankX in @(88, 600)) {
+    # Subtle recessed border frame around each 5x5 cluster
+    $g.DrawRectangle($rimPen, ($bankX - 18), 118, 368, 276)
+    for ($row = 0; $row -lt 5; $row++) {
+        $sy = 136 + $row * 52
+        for ($col = 0; $col -lt 5; $col++) {
+            $sx = $bankX + $col * 68
+            # Rounded-rectangle / oval louver slot (52 x 26 px)
+            $g.FillEllipse($slotBrush, $sx, $sy, 22, 24)
+            $g.FillEllipse($slotBrush, ($sx + 30), $sy, 22, 24)
+            $g.FillRectangle($slotBrush, ($sx + 11), $sy, 30, 24)
+        }
+    }
+}
+$slotBrush.Dispose(); $rimPen.Dispose()
+Save-Png $bmp $g "ac_duct_vents.png"
+
+# ==============================================================================
+# 5. ac_ceiling_perf.png (512 x 256 — fine continuous perforated ceiling vent strips)
+# ==============================================================================
+$bmp, $g = New-Canvas24 512 256 ([System.Drawing.Color]::FromArgb(224, 226, 224))
+$perfBr = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(52, 56, 60))
+for ($r = 0; $r -lt 6; $r++) {
+    $py = 34 + $r * 34
+    for ($c = 0; $c -lt 16; $c++) {
+        $px = 8 + $c * 32
+        $g.FillRectangle($perfBr, $px, $py, 18, 10)
+    }
+}
+$perfBr.Dispose()
+Save-Png $bmp $g "ac_ceiling_perf.png"
+
 Write-Host "ALL INTERIOR CABIN TEXTURES GENERATED!"
