@@ -28,6 +28,32 @@ function BusAudioHelpers.Lerp(a: number, b: number, t: number): number
 	return a + (b - a) * math.clamp(t, 0, 1)
 end
 
+-- Asymmetric DJ-style exponential envelope: crisp attack on throttle, smooth coast-down on release
+function BusAudioHelpers.SmoothEnvelope(
+	current: number,
+	target: number,
+	attackRate: number,
+	releaseRate: number,
+	dt: number
+): number
+	local rate = if target > current then attackRate else releaseRate
+	local alpha = 1 - math.exp(-math.max(rate, 0.01) * dt)
+	return current + (target - current) * alpha
+end
+
+function BusAudioHelpers.EqualPowerFadeIn(t: number): number
+	return math.sin(math.clamp(t, 0, 1) * (math.pi * 0.5))
+end
+
+function BusAudioHelpers.EqualPowerFadeOut(t: number): number
+	return math.cos(math.clamp(t, 0, 1) * (math.pi * 0.5))
+end
+
+function BusAudioHelpers.EqualPowerBell(value: number, center: number, halfWidth: number): number
+	local dist = math.clamp(math.abs(value - center) / math.max(halfWidth, 1e-3), 0, 1)
+	return math.cos(dist * (math.pi * 0.5))
+end
+
 function BusAudioHelpers.ComputeEnginePitch(cue: AudioCueSpec, rpm: number, rpmNorm: number): number
 	if cue.BaseRpm ~= nil and cue.BaseRpm > 0 then
 		return math.clamp(rpm / cue.BaseRpm, cue.PitchMin, cue.PitchMax)
@@ -182,20 +208,30 @@ function BusAudioHelpers.PlayOneShot(
 	return sound
 end
 
-function BusAudioHelpers.FadeOutSound(sound: Sound?)
+function BusAudioHelpers.FadeOutSound(sound: Sound?, durationSec: number?, keepAlive: boolean?): Tween?
 	if not sound or not sound.Parent then
-		return
+		return nil
 	end
-	local tween = TweenService:Create(sound, TweenInfo.new(0.15, Enum.EasingStyle.Linear), { Volume = 0 })
-	tween.Completed:Connect(function()
+	local tween = TweenService:Create(
+		sound,
+		TweenInfo.new(durationSec or 0.15, Enum.EasingStyle.Linear),
+		{ Volume = 0 }
+	)
+	tween.Completed:Connect(function(playbackState: Enum.PlaybackState)
+		if playbackState ~= Enum.PlaybackState.Completed then
+			return
+		end
 		if sound.Parent then
 			pcall(function()
 				sound:Stop()
-				sound:Destroy()
+				if not keepAlive then
+					sound:Destroy()
+				end
 			end)
 		end
 	end)
 	tween:Play()
+	return tween
 end
 
 return BusAudioHelpers

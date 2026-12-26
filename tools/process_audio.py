@@ -617,6 +617,251 @@ def estimate_engine_rpm(
     }
 
 
+def find_raw_by_keywords(keywords: tuple[str, ...]) -> Path | None:
+    """Auto-locate a raw audio/video file in tools/audio_raw/ by case-insensitive keyword."""
+    if not RAW_DIR.is_dir():
+        return None
+    for path in sorted(RAW_DIR.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in RAW_EXTENSIONS:
+            continue
+        low = path.name.lower()
+        if any(kw in low for kw in keywords):
+            return path
+    return None
+
+
+def decode_to_mono_samples(ffmpeg_bin: str, src_path: Path, af: str | None = None, ss: float | None = None, dur: float | None = None) -> list[float]:
+    with tempfile.TemporaryDirectory() as td:
+        wav_path = Path(td) / "dec.wav"
+        cmd = [ffmpeg_bin, "-y", "-loglevel", "error"]
+        if ss is not None:
+            cmd.extend(["-ss", f"{ss:.3f}"])
+        if dur is not None:
+            cmd.extend(["-t", f"{dur:.3f}"])
+        cmd.extend(["-i", str(src_path)])
+        if af:
+            cmd.extend(["-af", af])
+        cmd.extend(["-ar", str(SAMPLE_RATE), "-ac", "1", "-c:a", "pcm_s16le", str(wav_path)])
+        run_cmd(cmd)
+        return read_wav_mono(wav_path)
+
+
+def synth_pothole_thud_v2() -> list[float]:
+    """Deep, hollow air-ride suspension thud (~0.42 s, zero engine noise, zero metallic clank)."""
+    dur = 0.42
+    n = int(round(dur * SAMPLE_RATE))
+    state = 0x5EED1234
+    out: list[float] = []
+    phase_boom = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        # Damped air-bag/chassis boom sweeping 52 Hz -> 38 Hz
+        freq_boom = 38.0 + 14.0 * math.exp(-t * 9.0)
+        phase_boom += 2.0 * math.pi * freq_boom / SAMPLE_RATE
+        atk = 1.0 if t >= 0.008 else 0.5 * (1.0 - math.cos(math.pi * t / 0.008))
+        boom = atk * math.exp(-t * 7.8) * math.sin(phase_boom)
+        # Hollow cabin cavity resonance (95-135 Hz)
+        cavity = atk * math.exp(-t * 13.5) * (
+            0.48 * math.sin(2.0 * math.pi * 108.0 * t)
+            + 0.34 * math.sin(2.0 * math.pi * 126.0 * t)
+        )
+        # Soft muffled tire hit impulse (filtered downstream at <240 Hz)
+        state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+        noise = ((state / 0xFFFFFFFF) * 2.0) - 1.0
+        hit = atk * math.exp(-t * 36.0) * 0.42 * noise
+        out.append(0.62 * boom + 0.36 * cavity + hit)
+    # 25 ms cosine tail fade
+    fo_n = int(round(0.025 * SAMPLE_RATE))
+    for i in range(fo_n):
+        idx = n - 1 - i
+        out[idx] *= 0.5 * (1.0 - math.cos(math.pi * i / max(fo_n, 1)))
+    return out
+
+
+def synth_bus_horn_loop() -> list[float]:
+    """Seamless-looping dual-tone city bus pneumatic air horn (F#4 370 Hz + A#4 466.16 Hz, 0.90 s)."""
+    dur = 0.90
+    total_dur = dur + 0.18
+    n = int(round(total_dur * SAMPLE_RATE))
+    # Exact integer cycles in `dur` so the loop seam is phase-coherent
+    f1 = round(370.0 * dur) / dur
+    f2 = round(466.16 * dur) / dur
+    harmonics = [(1, 1.00), (2, 0.62), (3, 0.44), (4, 0.28), (5, 0.16), (6, 0.09)]
+    state = 0x70941234
+    samples: list[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+        air = (((state / 0xFFFFFFFF) * 2.0) - 1.0) * 0.025
+        sig = 0.0
+        for h, amp in harmonics:
+            sig += amp * (math.sin(2.0 * math.pi * f1 * h * t) + 0.92 * math.sin(2.0 * math.pi * f2 * h * t))
+        samples.append(0.22 * sig + air)
+    return equal_power_loop_stitch(samples, xfade_sec=0.18)
+
+
+def apply_fades(samples: list[float], fade_in_ms: float, fade_out_ms: float) -> list[float]:
+    out = list(samples)
+    fi_n = min(int(round((fade_in_ms / 1000.0) * SAMPLE_RATE)), len(out) // 3)
+    fo_n = min(int(round((fade_out_ms / 1000.0) * SAMPLE_RATE)), len(out) // 2)
+    for i in range(fi_n):
+        out[i] *= 0.5 * (1.0 - math.cos(math.pi * i / max(fi_n, 1)))
+    for i in range(fo_n):
+        idx = len(out) - 1 - i
+        out[idx] *= 0.5 * (1.0 - math.cos(math.pi * i / max(fo_n, 1)))
+    return out
+
+
+def process_expansion_bank(
+    ffmpeg_bin: str,
+    ffprobe_bin: str | None,
+    tmp_dir: Path,
+) -> list[dict[str, Any]]:
+    """Generate the 8 M1.8e expansion .ogg cues into tools/audio_out/."""
+    entries: list[dict[str, Any]] = []
+
+    def finalize_ogg(
+        samples: list[float],
+        filename: str,
+        category: str,
+        source_label: str,
+        desc: str,
+        post_af: str | None = None,
+        static_gain: bool = False,
+    ) -> None:
+        raw_wav = tmp_dir / f"{filename}.in.wav"
+        filt_wav = tmp_dir / f"{filename}.filt.wav"
+        out_ogg = OUT_DIR / filename
+        write_wav_mono(raw_wav, samples, SAMPLE_RATE)
+        if post_af:
+            run_cmd([
+                ffmpeg_bin, "-y", "-loglevel", "error", "-i", str(raw_wav),
+                "-af", post_af, "-ar", str(SAMPLE_RATE), "-ac", "1", "-c:a", "pcm_s16le", str(filt_wav),
+            ])
+            src_for_norm = filt_wav
+        else:
+            src_for_norm = raw_wav
+        gain_db = encode_normalized_ogg(ffmpeg_bin, src_for_norm, out_ogg, ONESHOT_TARGET_LUFS, static_gain_only=static_gain)
+        dur = probe_duration_sec(ffprobe_bin, ffmpeg_bin, out_ogg)
+        entries.append({
+            "filename": filename,
+            "category": category,
+            "source": source_label,
+            "duration_sec": dur,
+            "size_bytes": out_ogg.stat().st_size,
+            "sample_rate": SAMPLE_RATE,
+            "channels": 1,
+            "target_lufs": ONESHOT_TARGET_LUFS,
+            "applied_gain_db": round(gain_db, 2),
+            "description": desc,
+        })
+        print(f"[m1.8e] {filename:26s} {dur:5.2f}s  {out_ogg.stat().st_size:7d} B  gain={gain_db:+.1f} dB")
+
+    # 1. Pure synthesized hollow suspension thud (zero engine noise)
+    finalize_ogg(
+        synth_pothole_thud_v2(),
+        "kl_pothole_thud_v2.ogg",
+        "oneshot",
+        "python_synth",
+        "Deep hollow air-ride suspension thud (52->38 Hz boom + 95-135 Hz cavity + <240 Hz tire hit)",
+        post_af="highpass=f=24,lowpass=f=240",
+    )
+
+    # 2. Solaris front doors (split at midpoint energy valley into open & close)
+    solaris = find_raw_by_keywords(("solaris",))
+    if solaris:
+        sol_samples = decode_to_mono_samples(ffmpeg_bin, solaris, af="highpass=f=40,lowpass=f=4200")
+        win = int(0.20 * SAMPLE_RATE)
+        search_lo = int(2.6 * SAMPLE_RATE)
+        search_hi = min(len(sol_samples) - win, int(4.4 * SAMPLE_RATE))
+        best_pos = int(len(sol_samples) * 0.45)
+        best_rms = float("inf")
+        for pos in range(search_lo, max(search_lo + 1, search_hi), int(0.05 * SAMPLE_RATE)):
+            seg = sol_samples[pos : pos + win]
+            rms = math.sqrt(sum(v * v for v in seg) / max(len(seg), 1))
+            if rms < best_rms:
+                best_rms = rms
+                best_pos = pos + win // 2
+        open_seg = trim_silence_and_fade(sol_samples[:best_pos], trim_db=-38.0, fade_in_ms=15.0, fade_out_ms=15.0)
+        close_seg = trim_silence_and_fade(sol_samples[best_pos:], trim_db=-38.0, fade_in_ms=15.0, fade_out_ms=15.0)
+        finalize_ogg(open_seg, "kl_front_door_open.ogg", "oneshot", solaris.name, "Solaris pneumatic front door open (no warning beep)")
+        finalize_ogg(close_seg, "kl_front_door_close.ogg", "oneshot", solaris.name, "Solaris pneumatic front door close (no warning beep)")
+
+    # 3. Mercedes blinker tick & tock (cleanest consecutive relay transients)
+    merc = find_raw_by_keywords(("mercedes", "blinker", "hazard"))
+    if merc:
+        merc_samples = decode_to_mono_samples(ffmpeg_bin, merc, af="highpass=f=120,lowpass=f=6000")
+        mx = max((abs(v) for v in merc_samples), default=0.0)
+        thr = mx * 0.28
+        peaks: list[tuple[int, float]] = []
+        idx = 0
+        while idx < len(merc_samples):
+            if abs(merc_samples[idx]) > thr:
+                w_end = min(len(merc_samples), idx + int(0.14 * SAMPLE_RATE))
+                pk_i = idx + max(range(w_end - idx), key=lambda k: abs(merc_samples[idx + k]))
+                peaks.append((pk_i, abs(merc_samples[pk_i])))
+                idx = pk_i + int(0.22 * SAMPLE_RATE)
+            else:
+                idx += 50
+        # Pick cleanest consecutive tick-tock pair spaced 0.30-0.55 s apart
+        tick_i, tock_i = (peaks[0][0], peaks[1][0]) if len(peaks) >= 2 else (int(6.905 * SAMPLE_RATE), int(7.319 * SAMPLE_RATE))
+        for a, b in zip(peaks, peaks[1:]):
+            gap = (b[0] - a[0]) / SAMPLE_RATE
+            if 0.30 <= gap <= 0.55:
+                tick_i, tock_i = a[0], b[0]
+        pre_n = int(0.025 * SAMPLE_RATE)
+        post_n = int(0.115 * SAMPLE_RATE)
+        tick_seg = apply_fades(merc_samples[max(0, tick_i - pre_n) : min(len(merc_samples), tick_i + post_n)], 5.0, 20.0)
+        tock_seg = apply_fades(merc_samples[max(0, tock_i - pre_n) : min(len(merc_samples), tock_i + post_n)], 5.0, 20.0)
+        finalize_ogg(tick_seg, "kl_blinker_tick.ogg", "oneshot", merc.name, "Mercedes Citaro blinker relay tick (~0.14 s)")
+        finalize_ogg(tock_seg, "kl_blinker_tock.ogg", "oneshot", merc.name, "Mercedes Citaro blinker relay tock (~0.14 s)")
+
+    # 4. Cummins ISM ignition start & shutoff spin-down
+    cummins = find_raw_by_keywords(("cummins",))
+    if cummins:
+        start_seg = apply_fades(
+            decode_to_mono_samples(ffmpeg_bin, cummins, af="highpass=f=35,lowpass=f=1400", ss=105.65, dur=3.85),
+            fade_in_ms=15.0,
+            fade_out_ms=250.0,
+        )
+        stop_seg = apply_fades(
+            decode_to_mono_samples(ffmpeg_bin, cummins, af="highpass=f=35,lowpass=f=1400", ss=189.90, dur=2.80),
+            fade_in_ms=120.0,
+            fade_out_ms=180.0,
+        )
+        finalize_ogg(start_seg, "kl_engine_start.ogg", "oneshot", cummins.name, "Cummins starter crank + diesel catch (no warning beeps)")
+        finalize_ogg(stop_seg, "kl_engine_stop.ogg", "oneshot", cummins.name, "Cummins diesel shutoff spin-down")
+
+    # 5. Bus horn seamless loop (real recording if valid, else synthesized dual-tone bus air horn)
+    horn = find_raw_by_keywords(("thomas", "horn"))
+    horn_samples: list[float] | None = None
+    horn_src = "python_synth_fallback"
+    if horn:
+        cand = decode_to_mono_samples(ffmpeg_bin, horn, af="highpass=f=140,lowpass=f=3800")
+        mx_h = max((abs(v) for v in cand), default=0.0)
+        if len(cand) >= int(0.35 * SAMPLE_RATE) and mx_h >= 0.005:
+            trimmed_h = trim_silence_and_fade(cand, trim_db=-32.0, fade_in_ms=5.0, fade_out_ms=5.0)
+            if len(trimmed_h) >= int(0.50 * SAMPLE_RATE):
+                xf = min(0.18, (len(trimmed_h) / SAMPLE_RATE) * 0.25)
+                horn_samples = equal_power_loop_stitch(trimmed_h[: int(min(len(trimmed_h), 1.15 * SAMPLE_RATE))], xfade_sec=xf)
+                horn_src = horn.name
+        if horn_samples is None:
+            print(f"[warn] Horn raw file '{horn.name}' is silent/truncated ({len(cand)/SAMPLE_RATE:.3f}s, max={mx_h:.4f}); using synthesized dual-tone bus air horn loop.")
+    if horn_samples is None:
+        horn_samples = synth_bus_horn_loop()
+    finalize_ogg(
+        horn_samples,
+        "kl_horn.ogg",
+        "loop",
+        horn_src,
+        "Seamless-looping dual-tone city bus pneumatic air horn sustain",
+        post_af="highpass=f=160,lowpass=f=3400",
+        static_gain=True,
+    )
+
+    return entries
+
+
 def main() -> None:
     print("=== Amman BRT Hybrid Audio Bank Pipeline (King Long + Otokar) ===")
     ffmpeg_bin = find_executable("ffmpeg")
@@ -780,6 +1025,9 @@ def main() -> None:
                 }
             )
             print(f"[chime] {filename:25s} {dur:5.2f}s  {out_ogg.stat().st_size:7d} B  gain={gain_db:+.1f} dB")
+
+        # 4. M1.8e Expansion Bank (8 new .ogg cues: pothole v2, Solaris front doors, Mercedes blinker, Cummins start/stop, horn)
+        manifest_entries.extend(process_expansion_bank(ffmpeg_bin, ffprobe_bin, tmp_dir))
 
     manifest = {
         "profile": "KingLong_XMQ6127AGW_QuietModernHybrid",

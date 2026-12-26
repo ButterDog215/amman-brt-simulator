@@ -40,6 +40,7 @@ type LoopRig = {
 	EngineLoad: Sound?,
 	TurboSpool: Sound?,
 	TransWhine: Sound?,
+	Horn: Sound?,
 }
 
 local BUS_MODEL_NAME = BusConfig.ActiveVehicle.ModelName
@@ -68,6 +69,10 @@ local lastClankTime = 0
 local lastSwitchClickTime = 0
 local lastBlinkLit = false
 local prevSpeedKmh = 0
+local smoothedRpm = BusConfig.Transmission.IdleRpm
+local smoothedLoad = 0
+local hornActive = false
+local hornFadeTween: Tween? = nil
 local lastKneelState = "Level"
 local kneelStateConn: RBXScriptConnection? = nil
 local activeKneelSound: Sound? = nil
@@ -80,6 +85,11 @@ local playOneShot = BusAudioHelpers.PlayOneShot
 local fadeOutSound = BusAudioHelpers.FadeOutSound
 
 local function destroyLoopRig()
+	if hornFadeTween then
+		hornFadeTween:Cancel()
+		hornFadeTween = nil
+	end
+	hornActive = false
 	for _, snd in ipairs({
 		loops.CabinIdleHum,
 		loops.EngineIdle,
@@ -87,6 +97,7 @@ local function destroyLoopRig()
 		loops.EngineLoad,
 		loops.TurboSpool,
 		loops.TransWhine,
+		loops.Horn,
 	} :: { Sound? }) do
 		if snd then
 			pcall(function()
@@ -260,7 +271,19 @@ local function bindToBus(bus: Model?)
 		EngineLoad = createLoop("Loop_EngineLoad", cues.EngineLoad, anchors.Engine, exteriorGroup),
 		TurboSpool = createLoop("Loop_TurboSpool", cues.TurboSpool, anchors.Engine, exteriorGroup),
 		TransWhine = createLoop("Loop_TransWhine", cues.TransWhine, anchors.Engine, exteriorGroup),
+		Horn = nil,
 	}
+
+	if anchors.Cockpit and isValidSoundId(cues.Horn.SoundId) then
+		local hornSound = createLoop("Loop_Horn", cues.Horn, anchors.Cockpit, exteriorGroup)
+		if hornSound then
+			pcall(function()
+				hornSound:Stop()
+			end)
+			hornSound.Volume = 0
+			loops.Horn = hornSound
+		end
+	end
 
 	preloadCue("Cue_PotholeThud", cues.PotholeThud, anchors.Brake, nil, preloadedCues)
 	preloadCue("Cue_AirBrakeExhaust", cues.AirBrakeExhaust, anchors.Brake, exteriorGroup, preloadedCues)
@@ -272,6 +295,8 @@ local function bindToBus(bus: Model?)
 	preloadCue("Cue_ValidatorBeep", cues.ValidatorBeep, anchors.FrontDoor, nil, preloadedCues)
 	preloadCue("Cue_StopChime", cues.StopChime, anchors.Cabin, nil, preloadedCues)
 	preloadCue("Cue_SwitchClick", cues.SwitchClick, anchors.Cockpit, nil, preloadedCues)
+	preloadCue("Cue_EngineStart", cues.EngineStart, anchors.Engine, exteriorGroup, preloadedCues)
+	preloadCue("Cue_EngineStop", cues.EngineStop, anchors.Engine, exteriorGroup, preloadedCues)
 
 	local boundCount = #preloadedCues
 	for _, snd in ipairs({
@@ -281,6 +306,7 @@ local function bindToBus(bus: Model?)
 		loops.EngineLoad,
 		loops.TurboSpool,
 		loops.TransWhine,
+		loops.Horn,
 	} :: { Sound? }) do
 		if snd then
 			boundCount += 1
@@ -448,82 +474,85 @@ local function stepAudioFrame(rawDt: number)
 	local transCfg = BusConfig.Transmission
 
 	local telem = ChassisDriveController.GetAudioTelemetry()
-	local rpm = if telem.IsSeated then telem.Rpm else transCfg.IdleRpm
-	local throttleLoad = if telem.IsSeated then telem.ThrottleLoad else 0
+	local targetRpm = if telem.IsSeated then telem.Rpm else transCfg.IdleRpm
+	local targetLoad = if telem.IsSeated then telem.ThrottleLoad else 0
 	local speedKmh = if telem.IsSeated then telem.SpeedKmh else 0
 	local brakePressure = if telem.IsSeated then telem.BrakePressure else 0
 	local shiftPulse = if telem.IsSeated then telem.ShiftPulse else 0
 	local bumpImpulse = if telem.IsSeated then telem.BumpImpulse else 0
 
-	local rpmNorm = math.clamp((rpm - transCfg.IdleRpm) / math.max(transCfg.ShiftRpm - transCfg.IdleRpm, 1), 0, 1.15)
+	-- Asymmetric DJ-style smoothing: crisp throttle attack, velvety coast-down release to idle
+	smoothedLoad = BusAudioHelpers.SmoothEnvelope(smoothedLoad, targetLoad, mix.ThrottleAttackRate, mix.ThrottleReleaseRate, dt)
+	smoothedRpm = BusAudioHelpers.SmoothEnvelope(smoothedRpm, targetRpm, mix.RpmAttackRate, mix.RpmReleaseRate, dt)
+
+	local rpmNorm = math.clamp((smoothedRpm - transCfg.IdleRpm) / math.max(transCfg.ShiftRpm - transCfg.IdleRpm, 1), 0, 1.15)
 	local shiftDip = 1 - mix.ShiftDipDepth * shiftPulse
 	local inCabinPov = isSeated and cameraMode == "DriverPOV"
 
 	-- 1. Low Cabin Idle Vibration Hum (whisper-quiet at 650-850 RPM inside insulated DriverPOV)
 	if loops.CabinIdleHum then
-		local rpmDuck = 1
-			- math.clamp(
-				(rpm - mix.CabinHumPeakRpm) / math.max(mix.CabinHumFadeEndRpm - mix.CabinHumPeakRpm, 1),
-				0,
-				1
-			)
+		local rpmDuck = BusAudioHelpers.EqualPowerFadeOut(
+			(smoothedRpm - mix.CabinHumPeakRpm) / math.max(mix.CabinHumFadeEndRpm - mix.CabinHumPeakRpm, 1)
+		)
 		local speedDuck = 1 - math.clamp(speedKmh / math.max(mix.CabinHumFadeSpeedKmh, 1), 0, 1)
 		local cabinScale = if inCabinPov then 1.0 else mix.CabinHumExteriorScale
 		loops.CabinIdleHum.Volume = cues.CabinIdleHum.BaseVolume * (rpmDuck * 0.72 + speedDuck * 0.28) * speedDuck * cabinScale
-		loops.CabinIdleHum.PlaybackSpeed = computeEnginePitch(cues.CabinIdleHum, rpm, rpmNorm)
+		loops.CabinIdleHum.PlaybackSpeed = computeEnginePitch(cues.CabinIdleHum, smoothedRpm, rpmNorm)
 	end
 
-	-- 2. Rear Diesel Engine Idle + Cruise + Load Crossfade & Turbo Spool
-	local crossT = math.clamp(
-		(rpm - mix.EngineCrossfadeStartRpm) / math.max(mix.EngineCrossfadeEndRpm - mix.EngineCrossfadeStartRpm, 1),
-		0,
-		1
-	)
-	local loadDrive = math.pow(math.clamp(throttleLoad, 0, 1), mix.ThrottleLoadExponent)
-	local loadBlend = math.clamp(crossT * 0.55 + loadDrive * 0.65, 0, 1)
+	-- 2. Rear Diesel Engine Equal-Power DJ Crossfade (Idle 750-1250, Cruise 950-1700, Load ~ smoothedLoad^1.4)
+	local loadDrive = math.pow(math.clamp(smoothedLoad, 0, 1), mix.ThrottleLoadExponent)
+	local idleFadeT = (smoothedRpm - mix.IdleFadeStartRpm) / math.max(mix.IdleFadeEndRpm - mix.IdleFadeStartRpm, 1)
+	local loadRpmT = (smoothedRpm - mix.EngineCrossfadeStartRpm) / math.max(mix.EngineCrossfadeEndRpm - mix.EngineCrossfadeStartRpm, 1)
 
 	if loops.EngineIdle then
 		local idleCabScale = if inCabinPov then mix.InteriorIdleEngineScale else 1.0
-		loops.EngineIdle.Volume = cues.EngineIdle.BaseVolume * (1 - loadBlend * 0.72) * shiftDip * idleCabScale
-		loops.EngineIdle.PlaybackSpeed = computeEnginePitch(cues.EngineIdle, rpm, rpmNorm)
+		local idleEq = BusAudioHelpers.EqualPowerFadeOut(idleFadeT) * BusAudioHelpers.EqualPowerFadeOut(loadDrive * 0.52)
+		loops.EngineIdle.Volume = cues.EngineIdle.BaseVolume * math.max(0.08 * (1 - loadDrive), idleEq) * shiftDip * idleCabScale
+		loops.EngineIdle.PlaybackSpeed = computeEnginePitch(cues.EngineIdle, smoothedRpm, rpmNorm)
 	end
 	if loops.EngineCruise then
-		local distFromPeak = math.abs(rpm - mix.EngineCruisePeakRpm) / math.max(mix.EngineCruiseBandRpm, 1)
-		local cruiseBell = math.clamp(1 - distFromPeak, 0, 1)
+		local cruiseBell = BusAudioHelpers.EqualPowerBell(smoothedRpm, mix.EngineCruisePeakRpm, mix.EngineCruiseBandRpm)
 		local cruiseCabScale = if inCabinPov then mix.InteriorCruiseEngineScale else 1.0
-		local cruiseVol = cruiseBell * (0.28 + 0.52 * throttleLoad) * (1 - loadDrive * 0.45) * shiftDip * cruiseCabScale
+		local cruiseLoadPresence = 0.28 + 0.72 * BusAudioHelpers.EqualPowerFadeIn(smoothedLoad)
+		local cruiseVol = cruiseBell * cruiseLoadPresence * BusAudioHelpers.EqualPowerFadeOut(loadDrive * 0.45) * shiftDip * cruiseCabScale
 		loops.EngineCruise.Volume = cues.EngineCruise.BaseVolume * cruiseVol
-		loops.EngineCruise.PlaybackSpeed = computeEnginePitch(cues.EngineCruise, rpm, rpmNorm)
+		loops.EngineCruise.PlaybackSpeed = computeEnginePitch(cues.EngineCruise, smoothedRpm, rpmNorm)
 	end
 	if loops.EngineLoad then
 		local loadCabScale = if inCabinPov then mix.InteriorLoadEngineScale else 1.0
-		local loadVol = (0.06 + 0.94 * loadBlend) * (0.14 + 0.86 * loadDrive) * shiftDip * loadCabScale
-		loops.EngineLoad.Volume = cues.EngineLoad.BaseVolume * loadVol
-		loops.EngineLoad.PlaybackSpeed = computeEnginePitch(cues.EngineLoad, rpm, rpmNorm)
+		local loadRpmGain = 0.10 + 0.90 * BusAudioHelpers.EqualPowerFadeIn(loadRpmT)
+		local loadThrottleGain = 0.08 + 0.92 * BusAudioHelpers.EqualPowerFadeIn(loadDrive)
+		loops.EngineLoad.Volume = cues.EngineLoad.BaseVolume * loadRpmGain * loadThrottleGain * shiftDip * loadCabScale
+		loops.EngineLoad.PlaybackSpeed = computeEnginePitch(cues.EngineLoad, smoothedRpm, rpmNorm)
 	end
 	if loops.TurboSpool then
 		local spoolIntensity = math.clamp(loadDrive * (0.35 + 0.65 * rpmNorm), 0, 1) * (1 - 0.55 * shiftPulse)
 		loops.TurboSpool.Volume = cues.TurboSpool.BaseVolume * spoolIntensity
-		loops.TurboSpool.PlaybackSpeed = lerp(cues.TurboSpool.PitchMin, cues.TurboSpool.PitchMax, throttleLoad * 0.6 + rpmNorm * 0.4)
+		loops.TurboSpool.PlaybackSpeed = lerp(cues.TurboSpool.PitchMin, cues.TurboSpool.PitchMax, smoothedLoad * 0.6 + rpmNorm * 0.4)
 	end
 
 	-- 3. ZF Transmission / Decel Retarder Whine (subtle ~10-15%)
 	if loops.TransWhine then
 		local speedNorm = math.clamp(speedKmh / math.max(BusConfig.Chassis.GovernorKmh, 1), 0, 1)
 		local isDeceling = (prevSpeedKmh - speedKmh) > (0.4 * dt) or brakePressure > 0.08
-		local decelBoost = if isDeceling then (0.45 + 0.55 * brakePressure) else (0.18 + 0.22 * throttleLoad)
+		local decelBoost = if isDeceling then (0.45 + 0.55 * brakePressure) else (0.18 + 0.22 * smoothedLoad)
 		loops.TransWhine.Volume = cues.TransWhine.BaseVolume * speedNorm * decelBoost * (1 - 0.50 * shiftPulse)
 		loops.TransWhine.PlaybackSpeed = lerp(cues.TransWhine.PitchMin, cues.TransWhine.PitchMax, speedNorm)
 	end
 	prevSpeedKmh = speedKmh
 
-	-- 4. Suspension-Triggered Hollow Body Thud
+	-- 4. Suspension-Triggered Hollow Body Thud (triggers cleanly even at low idle crawl >= 2 km/h)
 	local now = os.clock()
-	if bumpImpulse >= mix.BumpClankThreshold and (now - lastClankTime) >= mix.BumpClankCooldownSec then
+	if
+		speedKmh >= mix.BumpMinSpeedKmh
+		and bumpImpulse >= mix.BumpClankThreshold
+		and (now - lastClankTime) >= mix.BumpClankCooldownSec
+	then
 		lastClankTime = now
 		local impactAlpha = math.clamp(
 			(bumpImpulse - mix.BumpClankThreshold) / math.max(mix.BumpClankMaxImpulse - mix.BumpClankThreshold, 1),
-			0.18,
+			0.24,
 			1.0
 		)
 		local bumpCue = if isValidSoundId(cues.PotholeThud.SoundId) then cues.PotholeThud else cues.CabinClank
@@ -552,6 +581,31 @@ local function stepAudioFrame(rawDt: number)
 	end
 end
 
+function BusAudioController.SetHornActive(active: boolean)
+	if hornActive == active then
+		return
+	end
+	hornActive = active
+	local hornSound = loops.Horn
+	if not hornSound or not hornSound.Parent then
+		return
+	end
+	if hornFadeTween then
+		hornFadeTween:Cancel()
+		hornFadeTween = nil
+	end
+	if active then
+		hornSound.Volume = BusConfig.Audio.Cues.Horn.BaseVolume
+		if not hornSound.IsPlaying then
+			pcall(function()
+				hornSound:Play()
+			end)
+		end
+	else
+		hornFadeTween = fadeOutSound(hornSound, BusConfig.Audio.Mix.HornReleaseFadeSec, true)
+	end
+end
+
 function BusAudioController.OnSeatedChanged(seated: boolean, bus: Model?)
 	isSeated = seated
 	if bus then
@@ -560,6 +614,7 @@ function BusAudioController.OnSeatedChanged(seated: boolean, bus: Model?)
 	if not seated then
 		brakeStopArmed = false
 		brakedSinceArmed = false
+		BusAudioController.SetHornActive(false)
 	end
 end
 

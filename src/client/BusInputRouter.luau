@@ -67,6 +67,8 @@ local BusInputRouter = {}
 local localPlayer = Players.LocalPlayer
 local keyOverrides: { [string]: Enum.KeyCode } = {}
 local clientHandlers: { [string]: () -> () } = {}
+local holdHandlers: { [string]: (pressed: boolean) -> () } = {}
+local activeHolds: { [string]: boolean } = {}
 local seatedCallbacks: { SeatedCallback } = {}
 
 local isSeated = false
@@ -273,12 +275,31 @@ function BusInputRouter.RegisterClientHandler(actionId: BusActionId, handler: ()
 	clientHandlers[actionId] = handler
 end
 
+function BusInputRouter.RegisterHoldHandler(actionId: BusActionId, handler: (pressed: boolean) -> ())
+	holdHandlers[actionId] = handler
+end
+
+local function releaseAllHolds()
+	for actionId, held in pairs(activeHolds) do
+		if held then
+			activeHolds[actionId] = false
+			local fn = holdHandlers[actionId]
+			if fn then
+				fn(false)
+			end
+		end
+	end
+end
+
 function BusInputRouter.SetFreeCamCheck(fn: () -> boolean)
 	isFreeCamFn = fn
 end
 
 function BusInputRouter.SetCameraMode(mode: CameraModeId)
 	currentCameraMode = mode
+	if mode == "FreeCam" then
+		releaseAllHolds()
+	end
 	if isSeated then
 		applyDriverPoseAndVisibility()
 	end
@@ -427,7 +448,28 @@ function BusInputRouter.Start()
 			return
 		end
 
+		local holdFn = holdHandlers[actionId]
+		if holdFn then
+			activeHolds[actionId] = true
+			holdFn(true)
+			return
+		end
+
 		BusInputRouter.TriggerAction(actionId)
+	end)
+
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+		local actionId = findActionForKey(input.KeyCode)
+		if actionId and activeHolds[actionId] then
+			activeHolds[actionId] = false
+			local holdFn = holdHandlers[actionId]
+			if holdFn then
+				holdFn(false)
+			end
+		end
 	end)
 
 	-- Maintain local visibility & tucked-arm pose after Roblox's default animator updates

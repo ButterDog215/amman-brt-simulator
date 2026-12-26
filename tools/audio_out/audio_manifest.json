@@ -192,6 +192,102 @@
       "target_lufs": -14.0,
       "applied_gain_db": 5.64,
       "description": "Tactile rocker-switch click (~35 ms)"
+    },
+    {
+      "filename": "kl_pothole_thud_v2.ogg",
+      "category": "oneshot",
+      "source": "python_synth",
+      "duration_sec": 0.42,
+      "size_bytes": 6044,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 6.55,
+      "description": "Deep hollow air-ride suspension thud (52->38 Hz boom + 95-135 Hz cavity + <240 Hz tire hit)"
+    },
+    {
+      "filename": "kl_front_door_open.ogg",
+      "category": "oneshot",
+      "source": "Solaris urbino 12 #4510 bus doors opening and closing.mp3",
+      "duration_sec": 3.082,
+      "size_bytes": 32266,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 14.28,
+      "description": "Solaris pneumatic front door open (no warning beep)"
+    },
+    {
+      "filename": "kl_front_door_close.ogg",
+      "category": "oneshot",
+      "source": "Solaris urbino 12 #4510 bus doors opening and closing.mp3",
+      "duration_sec": 4.126,
+      "size_bytes": 41288,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 11.82,
+      "description": "Solaris pneumatic front door close (no warning beep)"
+    },
+    {
+      "filename": "kl_blinker_tick.ogg",
+      "category": "oneshot",
+      "source": "Mercedes Benz Citaro Hazard Light Button Sound.mp3",
+      "duration_sec": 0.14,
+      "size_bytes": 5631,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 28.0,
+      "description": "Mercedes Citaro blinker relay tick (~0.14 s)"
+    },
+    {
+      "filename": "kl_blinker_tock.ogg",
+      "category": "oneshot",
+      "source": "Mercedes Benz Citaro Hazard Light Button Sound.mp3",
+      "duration_sec": 0.085,
+      "size_bytes": 4941,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 28.0,
+      "description": "Mercedes Citaro blinker relay tock (~0.14 s)"
+    },
+    {
+      "filename": "kl_engine_start.ogg",
+      "category": "oneshot",
+      "source": "Cummins ISM Ignition & Shutoff.mp3",
+      "duration_sec": 3.85,
+      "size_bytes": 35247,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 1.14,
+      "description": "Cummins starter crank + diesel catch (no warning beeps)"
+    },
+    {
+      "filename": "kl_engine_stop.ogg",
+      "category": "oneshot",
+      "source": "Cummins ISM Ignition & Shutoff.mp3",
+      "duration_sec": 2.8,
+      "size_bytes": 23657,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": 7.69,
+      "description": "Cummins diesel shutoff spin-down"
+    },
+    {
+      "filename": "kl_horn.ogg",
+      "category": "loop",
+      "source": "python_synth_fallback",
+      "duration_sec": 0.9,
+      "size_bytes": 13058,
+      "sample_rate": 44100,
+      "channels": 1,
+      "target_lufs": -14.0,
+      "applied_gain_db": -2.72,
+      "description": "Seamless-looping dual-tone city bus pneumatic air horn sustain"
     }
   ]
 }

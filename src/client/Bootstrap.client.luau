@@ -46,6 +46,7 @@ BusInputRouter.RegisterClientHandler("CycleMirrors", MirrorOverlay.CycleMode)
 BusInputRouter.RegisterClientHandler("ToggleTooltips", CockpitInteract.ToggleTooltips)
 BusInputRouter.RegisterClientHandler("CenterSteering", ChassisDriveController.RequestCenterSteering)
 BusInputRouter.RegisterClientHandler("ToggleSeatAdjust", SeatAdjustHud.Toggle)
+BusInputRouter.RegisterHoldHandler("Horn", BusAudioController.SetHornActive)
 BusInputRouter.RegisterClientHandler("ToggleKneel", function()
 	local telem = ChassisDriveController.GetTelemetry()
 	if not telem.KneelActive and telem.SpeedKmh > BusConfig.Kneel.MaxActivateSpeedKmh then
