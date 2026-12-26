@@ -83,6 +83,13 @@ local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * math.clamp(t, 0, 1)
 end
 
+local function computeEnginePitch(cue: AudioCueSpec, rpm: number, rpmNorm: number): number
+	if cue.BaseRpm ~= nil and cue.BaseRpm > 0 then
+		return math.clamp(rpm / cue.BaseRpm, cue.PitchMin, cue.PitchMax)
+	end
+	return lerp(cue.PitchMin, cue.PitchMax, rpmNorm)
+end
+
 local function ensureExteriorSoundGroup()
 	local groupName = BusConfig.Audio.ExteriorSoundGroupName
 	local existing = SoundService:FindFirstChild(groupName)
@@ -503,7 +510,7 @@ local function stepAudioFrame(rawDt: number)
 	local shiftDip = 1 - mix.ShiftDipDepth * shiftPulse
 	local inCabinPov = isSeated and cameraMode == "DriverPOV"
 
-	-- 1. Low Cabin Idle Vibration Hum (CabinAudioAnchor: strongest 650-850 RPM, ducks as revs & speed rise)
+	-- 1. Low Cabin Idle Vibration Hum (CabinAudioAnchor: faint whisper at 650-850 RPM, ducks as revs & speed rise)
 	if loops.CabinIdleHum then
 		local rpmDuck = 1
 			- math.clamp(
@@ -514,7 +521,7 @@ local function stepAudioFrame(rawDt: number)
 		local speedDuck = 1 - math.clamp(speedKmh / math.max(mix.CabinHumFadeSpeedKmh, 1), 0, 1)
 		local cabinScale = if inCabinPov then 1.0 else mix.CabinHumExteriorScale
 		loops.CabinIdleHum.Volume = cues.CabinIdleHum.BaseVolume * (rpmDuck * 0.72 + speedDuck * 0.28) * speedDuck * cabinScale
-		loops.CabinIdleHum.PlaybackSpeed = lerp(cues.CabinIdleHum.PitchMin, cues.CabinIdleHum.PitchMax, rpmNorm)
+		loops.CabinIdleHum.PlaybackSpeed = computeEnginePitch(cues.CabinIdleHum, rpm, rpmNorm)
 	end
 
 	-- 2. Rear Diesel Engine Idle + Cruise + Load Crossfade & Turbo Spool (EngineAudioAnchor)
@@ -531,7 +538,7 @@ local function stepAudioFrame(rawDt: number)
 	if loops.EngineIdle then
 		local idleCabScale = if inCabinPov then mix.InteriorIdleEngineScale else 1.0
 		loops.EngineIdle.Volume = cues.EngineIdle.BaseVolume * (1 - loadBlend * 0.72) * shiftDip * idleCabScale
-		loops.EngineIdle.PlaybackSpeed = lerp(cues.EngineIdle.PitchMin, cues.EngineIdle.PitchMax, rpmNorm)
+		loops.EngineIdle.PlaybackSpeed = computeEnginePitch(cues.EngineIdle, rpm, rpmNorm)
 	end
 	if loops.EngineCruise then
 		local distFromPeak = math.abs(rpm - mix.EngineCruisePeakRpm) / math.max(mix.EngineCruiseBandRpm, 1)
@@ -539,13 +546,13 @@ local function stepAudioFrame(rawDt: number)
 		local cruiseCabScale = if inCabinPov then mix.InteriorCruiseEngineScale else 1.0
 		local cruiseVol = cruiseBell * (0.28 + 0.52 * throttleLoad) * (1 - loadDrive * 0.45) * shiftDip * cruiseCabScale
 		loops.EngineCruise.Volume = cues.EngineCruise.BaseVolume * cruiseVol
-		loops.EngineCruise.PlaybackSpeed = lerp(cues.EngineCruise.PitchMin, cues.EngineCruise.PitchMax, rpmNorm)
+		loops.EngineCruise.PlaybackSpeed = computeEnginePitch(cues.EngineCruise, rpm, rpmNorm)
 	end
 	if loops.EngineLoad then
 		local loadCabScale = if inCabinPov then mix.InteriorLoadEngineScale else 1.0
 		local loadVol = (0.06 + 0.94 * loadBlend) * (0.14 + 0.86 * loadDrive) * shiftDip * loadCabScale
 		loops.EngineLoad.Volume = cues.EngineLoad.BaseVolume * loadVol
-		loops.EngineLoad.PlaybackSpeed = lerp(cues.EngineLoad.PitchMin, cues.EngineLoad.PitchMax, rpmNorm)
+		loops.EngineLoad.PlaybackSpeed = computeEnginePitch(cues.EngineLoad, rpm, rpmNorm)
 	end
 	if loops.TurboSpool then
 		local spoolIntensity = math.clamp(loadDrive * (0.35 + 0.65 * rpmNorm), 0, 1) * (1 - 0.55 * shiftPulse)
@@ -563,7 +570,7 @@ local function stepAudioFrame(rawDt: number)
 	end
 	prevSpeedKmh = speedKmh
 
-	-- 4. Suspension-Triggered Hollow Body Thud (prefer PotholeThud, fallback to CabinClank)
+	-- 4. Suspension-Triggered Hollow Body Thud (underbody suspension anchor; prefer PotholeThud, fallback CabinClank)
 	local now = os.clock()
 	if bumpImpulse >= mix.BumpClankThreshold and (now - lastClankTime) >= mix.BumpClankCooldownSec then
 		lastClankTime = now
@@ -574,8 +581,8 @@ local function stepAudioFrame(rawDt: number)
 		)
 		local bumpCue = if isValidSoundId(cues.PotholeThud.SoundId) then cues.PotholeThud else cues.CabinClank
 		local bumpPitch = lerp(bumpCue.PitchMin, bumpCue.PitchMax, math.random())
-		local cabinScale = if inCabinPov then 1.0 else 0.40
-		playOneShot(bumpCue, anchors.Cabin, impactAlpha * cabinScale, bumpPitch, nil)
+		local cabinScale = if inCabinPov then 1.0 else 0.55
+		playOneShot(bumpCue, anchors.Brake or anchors.Cabin, impactAlpha * cabinScale, bumpPitch, nil)
 	end
 
 	-- 5. Pneumatic Air-Brake Exhaust on releasing firm service braking (BrakeAudioAnchor)
@@ -613,7 +620,8 @@ end
 function BusAudioController.PlayCabinCue(cueName: "ValidatorBeep" | "StopChime")
 	local cue = BusConfig.Audio.Cues[cueName]
 	if cue then
-		playOneShot(cue, anchors.Cabin, 1.0, nil, nil)
+		local anchor = if cueName == "ValidatorBeep" then (anchors.FrontDoor or anchors.Cabin) else anchors.Cabin
+		playOneShot(cue, anchor, 1.0, nil, nil)
 	end
 end
 

@@ -115,6 +115,7 @@ export type AudioCueSpec = {
 	RollOffMaxDistance: number,
 	RollOffMinDistance: number,
 	Looped: boolean,
+	BaseRpm: number?,
 }
 
 local function makeKeybind(
@@ -661,31 +662,31 @@ local BusConfig = {
 		}),
 	}),
 
-	-- Swap-ready 3D spatial audio slots (paste uploaded rbxassetid:// IDs with zero code edits)
+	-- Swap-ready 3D spatial audio slots (M1.8b: wired King Long + Otokar hybrid bank + FFT BaseRpm anchors)
 	-- Profile: Insulated ~2-year-old Amman King Long XMQ6127AGW (hybrid King Long + Otokar bank)
 	Audio = table.freeze({
 		ExteriorSoundGroupName = "AmmanBrtExteriorGroup",
 		Cues = table.freeze({
-			CabinIdleHum = table.freeze({ SoundId = "", BaseVolume = 0.08, PitchMin = 1.02, PitchMax = 1.24, RollOffMaxDistance = 24, RollOffMinDistance = 4, Looped = true }) :: AudioCueSpec,
-			EngineIdle = table.freeze({ SoundId = "", BaseVolume = 0.52, PitchMin = 1.05, PitchMax = 1.85, RollOffMaxDistance = 140, RollOffMinDistance = 12, Looped = true }) :: AudioCueSpec,
-			EngineCruise = table.freeze({ SoundId = "", BaseVolume = 0.44, PitchMin = 0.58, PitchMax = 1.75, RollOffMaxDistance = 155, RollOffMinDistance = 12, Looped = true }) :: AudioCueSpec,
-			EngineLoad = table.freeze({ SoundId = "", BaseVolume = 0.78, PitchMin = 0.56, PitchMax = 1.75, RollOffMaxDistance = 175, RollOffMinDistance = 14, Looped = true }) :: AudioCueSpec,
+			CabinIdleHum = table.freeze({ SoundId = "rbxassetid://116736217697432", BaseVolume = 0.08, PitchMin = 0.96, PitchMax = 1.35, RollOffMaxDistance = 24, RollOffMinDistance = 4, Looped = true, BaseRpm = 605.6 }) :: AudioCueSpec,
+			EngineIdle = table.freeze({ SoundId = "rbxassetid://116736217697432", BaseVolume = 0.52, PitchMin = 0.95, PitchMax = 2.25, RollOffMaxDistance = 140, RollOffMinDistance = 12, Looped = true, BaseRpm = 605.6 }) :: AudioCueSpec,
+			EngineCruise = table.freeze({ SoundId = "rbxassetid://88127917143068", BaseVolume = 0.44, PitchMin = 0.55, PitchMax = 1.80, RollOffMaxDistance = 155, RollOffMinDistance = 12, Looped = true, BaseRpm = 1184.3 }) :: AudioCueSpec,
+			EngineLoad = table.freeze({ SoundId = "rbxassetid://138919487328863", BaseVolume = 0.78, PitchMin = 0.54, PitchMax = 1.80, RollOffMaxDistance = 175, RollOffMinDistance = 14, Looped = true, BaseRpm = 1197.8 }) :: AudioCueSpec,
 			TurboSpool = table.freeze({ SoundId = "", BaseVolume = 0.16, PitchMin = 0.85, PitchMax = 1.48, RollOffMaxDistance = 95, RollOffMinDistance = 10, Looped = true }) :: AudioCueSpec,
-			TransWhine = table.freeze({ SoundId = "", BaseVolume = 0.13, PitchMin = 0.72, PitchMax = 1.55, RollOffMaxDistance = 85, RollOffMinDistance = 8, Looped = true }) :: AudioCueSpec,
-			PotholeThud = table.freeze({ SoundId = "", BaseVolume = 0.62, PitchMin = 0.88, PitchMax = 1.08, RollOffMaxDistance = 42, RollOffMinDistance = 6, Looped = false }) :: AudioCueSpec,
+			TransWhine = table.freeze({ SoundId = "rbxassetid://77078827510597", BaseVolume = 0.13, PitchMin = 0.72, PitchMax = 1.55, RollOffMaxDistance = 85, RollOffMinDistance = 8, Looped = true }) :: AudioCueSpec,
+			PotholeThud = table.freeze({ SoundId = "rbxassetid://125169836732066", BaseVolume = 0.62, PitchMin = 0.88, PitchMax = 1.08, RollOffMaxDistance = 42, RollOffMinDistance = 6, Looped = false }) :: AudioCueSpec,
 			CabinClank = table.freeze({ SoundId = "", BaseVolume = 0.24, PitchMin = 0.92, PitchMax = 1.08, RollOffMaxDistance = 32, RollOffMinDistance = 5, Looped = false }) :: AudioCueSpec,
-			AirBrakeExhaust = table.freeze({ SoundId = "", BaseVolume = 0.65, PitchMin = 0.94, PitchMax = 1.06, RollOffMaxDistance = 90, RollOffMinDistance = 10, Looped = false }) :: AudioCueSpec,
-			ParkingBrakeHiss = table.freeze({ SoundId = "", BaseVolume = 0.56, PitchMin = 0.96, PitchMax = 1.04, RollOffMaxDistance = 75, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
-			KneelAirDump = table.freeze({ SoundId = "", BaseVolume = 0.54, PitchMin = 0.95, PitchMax = 1.05, RollOffMaxDistance = 75, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
-			DoorOpen = table.freeze({ SoundId = "", BaseVolume = 0.58, PitchMin = 0.98, PitchMax = 1.02, RollOffMaxDistance = 68, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
-			DoorClose = table.freeze({ SoundId = "", BaseVolume = 0.58, PitchMin = 0.98, PitchMax = 1.02, RollOffMaxDistance = 68, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
+			AirBrakeExhaust = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.65, PitchMin = 0.94, PitchMax = 1.06, RollOffMaxDistance = 90, RollOffMinDistance = 10, Looped = false }) :: AudioCueSpec,
+			ParkingBrakeHiss = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.56, PitchMin = 0.96, PitchMax = 1.04, RollOffMaxDistance = 75, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
+			KneelAirDump = table.freeze({ SoundId = "rbxassetid://85700215708078", BaseVolume = 0.54, PitchMin = 0.95, PitchMax = 1.05, RollOffMaxDistance = 75, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
+			DoorOpen = table.freeze({ SoundId = "rbxassetid://88901248851771", BaseVolume = 0.58, PitchMin = 0.98, PitchMax = 1.02, RollOffMaxDistance = 68, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
+			DoorClose = table.freeze({ SoundId = "rbxassetid://97910463420125", BaseVolume = 0.58, PitchMin = 0.98, PitchMax = 1.02, RollOffMaxDistance = 68, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
 			DoorPneumatic = table.freeze({ SoundId = "", BaseVolume = 0.56, PitchMin = 0.96, PitchMax = 1.04, RollOffMaxDistance = 65, RollOffMinDistance = 8, Looped = false }) :: AudioCueSpec,
 			DoorWarningBeep = table.freeze({ SoundId = "", BaseVolume = 0.36, PitchMin = 1.00, PitchMax = 1.00, RollOffMaxDistance = 55, RollOffMinDistance = 6, Looped = false }) :: AudioCueSpec,
-			ValidatorBeep = table.freeze({ SoundId = "", BaseVolume = 0.42, PitchMin = 1.00, PitchMax = 1.00, RollOffMaxDistance = 26, RollOffMinDistance = 4, Looped = false }) :: AudioCueSpec,
-			StopChime = table.freeze({ SoundId = "", BaseVolume = 0.48, PitchMin = 1.00, PitchMax = 1.00, RollOffMaxDistance = 38, RollOffMinDistance = 6, Looped = false }) :: AudioCueSpec,
-			SwitchClick = table.freeze({ SoundId = "", BaseVolume = 0.40, PitchMin = 0.97, PitchMax = 1.04, RollOffMaxDistance = 16, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
-			BlinkerTick = table.freeze({ SoundId = "", BaseVolume = 0.32, PitchMin = 1.00, PitchMax = 1.02, RollOffMaxDistance = 18, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
-			BlinkerTock = table.freeze({ SoundId = "", BaseVolume = 0.28, PitchMin = 0.90, PitchMax = 0.92, RollOffMaxDistance = 18, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
+			ValidatorBeep = table.freeze({ SoundId = "rbxassetid://93414773472535", BaseVolume = 0.42, PitchMin = 1.00, PitchMax = 1.00, RollOffMaxDistance = 26, RollOffMinDistance = 4, Looped = false }) :: AudioCueSpec,
+			StopChime = table.freeze({ SoundId = "rbxassetid://111909224635383", BaseVolume = 0.48, PitchMin = 1.00, PitchMax = 1.00, RollOffMaxDistance = 38, RollOffMinDistance = 6, Looped = false }) :: AudioCueSpec,
+			SwitchClick = table.freeze({ SoundId = "rbxassetid://103275704370750", BaseVolume = 0.40, PitchMin = 0.97, PitchMax = 1.04, RollOffMaxDistance = 16, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
+			BlinkerTick = table.freeze({ SoundId = "rbxassetid://103275704370750", BaseVolume = 0.24, PitchMin = 1.18, PitchMax = 1.20, RollOffMaxDistance = 18, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
+			BlinkerTock = table.freeze({ SoundId = "rbxassetid://103275704370750", BaseVolume = 0.20, PitchMin = 0.94, PitchMax = 0.96, RollOffMaxDistance = 18, RollOffMinDistance = 3, Looped = false }) :: AudioCueSpec,
 		}),
 		Mix = table.freeze({
 			CabinHumPeakRpm = 740,

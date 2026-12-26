@@ -1,6 +1,6 @@
 # Amman BRT Simulator — Codebase Index
 
-**Last Updated:** M1.8a — Hybrid King Long + Otokar Audio Bank (`tools/process_audio.py`) & Quiet-Cabin Mix Profile
+**Last Updated:** M1.8b — Wired Hybrid King Long + Otokar Audio Bank (`BusConfig.Audio.Cues` + FFT `BaseRpm` Pitch Locking)
 
 ## Shared (`src/shared/`)
 - `Remotes.luau` — Centralized, strictly typed RemoteEvent/RemoteFunction registry (`InitServer`, `InitClient`, `GetEvent`, `GetFunction`, `GetAll`), `BusStateSnapshot`, and `PlayerSettingsData` (`seatY`, `seatZ`).
