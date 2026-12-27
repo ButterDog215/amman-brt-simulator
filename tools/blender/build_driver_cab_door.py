@@ -35,6 +35,119 @@ import build_dashboard_shell as dsh
 
 BLEND_PATH = r"C:\BRT Project\assets\blender\KingLong_XMQ6127AGW_M2.blend"
 EXPORT_M4 = r"C:\BRT Project\assets\exports\KingLong_XMQ6127AGW_M4_Cockpit.fbx"
+EXPORT_M3 = r"C:\BRT Project\assets\exports\KingLong_XMQ6127AGW_M3_Interior.fbx"
+TARGET_AISLE_X = 0.1400
+
+
+def extend_partition_and_platform(force_export_m3: bool = False) -> bool:
+    """Idempotently extends ONLY the aisle-side (-X) edge of M3_Driver_Partition &
+    M3_Cabin_Floor_And_Steps driver platform outward to X = +0.1400 m (keeping X = +1.212 m
+    window wall locked) so the extended divider + cab door completely shield M4_ZF_Gearbox_Keypad
+    and the lower right dash wing from passengers/kids in the aisle. Re-exports M3_Interior.fbx!"""
+    part = bpy.data.objects.get("M3_Driver_Partition")
+    flr = bpy.data.objects.get("M3_Cabin_Floor_And_Steps")
+    assert part is not None and flr is not None, "Missing M3_Driver_Partition or M3_Cabin_Floor_And_Steps!"
+
+    modified = False
+
+    # 1. Extend M3_Driver_Partition aisle-side edge (-X) to X = +0.1400 m (idempotent!)
+    mw_p = part.matrix_world
+    inv_p = mw_p.inverted()
+    pillar_xs = [(mw_p @ v.co).x for v in part.data.vertices if (mw_p @ v.co).z > 2.0 and (mw_p @ v.co).x < 0.50]
+    cur_pillar_x = min(pillar_xs)
+    dx_part = TARGET_AISLE_X - cur_pillar_x
+    if abs(dx_part) > 1e-4:
+        shifted_p = 0
+        for v in part.data.vertices:
+            pw = mw_p @ v.co
+            if pw.x < 0.50:
+                pw.x += dx_part
+                v.co = inv_p @ pw
+                shifted_p += 1
+        part.data.update()
+        modified = True
+        print(f"  Extended M3_Driver_Partition aisle edge by {dx_part:+.4f} m -> X={TARGET_AISLE_X:+.4f} m ({shifted_p} verts)")
+
+    # Verify M3_Driver_Partition manifold & target X
+    bm_chk = bmesh.new(); bm_chk.from_mesh(part.data)
+    nm_p = sum(1 for e in bm_chk.edges if not e.is_manifold)
+    bm_chk.free()
+    assert nm_p == 0, f"M3_Driver_Partition non-manifold: {nm_p}"
+
+    # 2. Extend M3_Cabin_Floor_And_Steps driver floor platform (Z=0.540 m) & nosing strip to X = +0.1400 m!
+    bm_f = bmesh.new()
+    bm_f.from_mesh(flr.data)
+    mw_f = flr.matrix_world
+    inv_f = mw_f.inverted()
+    visited: set[int] = set()
+    shifted_f = 0
+    for v in bm_f.verts:
+        if v.index in visited:
+            continue
+        st = [v]; comp = []; visited.add(v.index)
+        while st:
+            cur = st.pop(); comp.append(cur)
+            for e in cur.link_edges:
+                ov = e.other_vert(cur)
+                if ov.index not in visited:
+                    visited.add(ov.index); st.append(ov)
+        pts = [mw_f @ c.co for c in comp]
+        y_min, y_max = min(p.y for p in pts), max(p.y for p in pts)
+        z_min, z_max = min(p.z for p in pts), max(p.z for p in pts)
+        x_min, x_max = min(p.x for p in pts), max(p.x for p in pts)
+
+        # Driver platform deck slab (Y in [-5.80, -4.00], Z in [0.34, 0.545], X_max > 1.15)
+        if y_min < -5.20 and y_max <= -4.00 and 0.34 <= z_min <= 0.36 and 0.53 <= z_max <= 0.55 and x_max > 1.15:
+            if abs(x_min - TARGET_AISLE_X) > 1e-4:
+                for c in comp:
+                    pw = mw_f @ c.co
+                    if pw.x < 0.50:
+                        pw.x = TARGET_AISLE_X
+                        c.co = inv_f @ pw
+                        shifted_f += 1
+        # Driver platform aisle-side metallic step nosing strip (Y in [-5.80, -4.00], Z in [0.52, 0.55], X_max < 0.40)
+        elif y_min < -5.20 and y_max <= -4.00 and 0.52 <= z_min <= 0.54 and 0.54 <= z_max <= 0.555 and x_max < 0.40:
+            dx_nose = (TARGET_AISLE_X - 0.002) - x_min
+            if abs(dx_nose) > 1e-4:
+                for c in comp:
+                    pw = mw_f @ c.co
+                    pw.x += dx_nose
+                    c.co = inv_f @ pw
+                    shifted_f += 1
+
+    if shifted_f > 0:
+        # Verify 0 non-manifold edges on the driver platform region (Y < -4.00, X > 0.0)
+        nm_drv = sum(
+            1 for e in bm_f.edges
+            if (not e.is_manifold) and ((mw_f @ e.verts[0].co).y < -4.00 or (mw_f @ e.verts[1].co).y < -4.00)
+        )
+        assert nm_drv == 0, f"M3_Cabin_Floor_And_Steps driver platform non-manifold: {nm_drv}"
+        bm_f.to_mesh(flr.data)
+        flr.data.update()
+        modified = True
+        print(f"  Extended M3_Cabin_Floor_And_Steps driver platform & nosing to X={TARGET_AISLE_X:+.4f} m ({shifted_f} verts)")
+    bm_f.free()
+
+    if modified or force_export_m3:
+        m3_col = bpy.data.collections.get("M3_Interior_Cabin")
+        assert m3_col is not None, "M3_Interior_Cabin missing!"
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in m3_col.objects:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = m3_col.objects[0]
+        bpy.ops.export_scene.fbx(
+            filepath=EXPORT_M3,
+            use_selection=True,
+            axis_forward="-Y",
+            axis_up="Z",
+            bake_space_transform=False,
+            path_mode="COPY",
+            embed_textures=True,
+            use_mesh_modifiers=True,
+            mesh_smooth_type="FACE",
+        )
+        print(f"  Re-exported M3 FBX: {EXPORT_M3} ({os.path.getsize(EXPORT_M3):,} bytes)")
+    return modified
 
 
 def query_door_anchors() -> tuple[float, float, float]:
@@ -44,13 +157,13 @@ def query_door_anchors() -> tuple[float, float, float]:
     assert part is not None and dash is not None, "Missing M3_Driver_Partition or M4_Dashboard_Body!"
 
     p_pts = [part.matrix_world @ v.co for v in part.data.vertices]
-    pillar = [p for p in p_pts if 0.250 <= p.x <= 0.380 and p.z < 1.30]
-    x_aisle = min(p.x for p in pillar)       # ~ +0.2600 m
+    pillar = [p for p in p_pts if 0.120 <= p.x <= 0.300 and p.z > 2.0]
+    x_aisle = min(p.x for p in pillar)       # ~ +0.1400 m
     y_pillar_f = min(p.y for p in pillar)    # ~ -4.0550 m
 
     d_pts = [dash.matrix_world @ v.co for v in dash.data.vertices]
     ped = [p for p in d_pts if (x_aisle - 0.015) <= p.x <= (x_aisle + 0.065) and 0.54 <= p.z <= 1.12]
-    y_ped_r = max(p.y for p in ped)          # ~ -4.9788 m
+    y_ped_r = max(p.y for p in ped)          # ~ -4.9181 m
 
     print(f"  Queried Cab Door Anchors: x_aisle={x_aisle:+.4f}, y_pillar_front={y_pillar_f:+.4f}, y_ped_rear={y_ped_r:+.4f}")
     return x_aisle, y_pillar_f, y_ped_r
@@ -69,24 +182,24 @@ def add_local_box(
     dsh.add_beveled_box(bm, uv_layer, c8, bevel, segs, mat_idx, uv_scale=2.4)
 
 
-def build_driver_cab_door() -> bpy.types.Object:
+def build_driver_cab_door(force_export_m3: bool = False) -> bpy.types.Object:
     col = bpy.data.collections.get("M4_Driver_Cockpit")
     assert col is not None, "M4_Driver_Cockpit missing!"
 
+    extend_partition_and_platform(force_export_m3=force_export_m3)
     x_aisle, y_pillar_f, y_ped_r = query_door_anchors()
 
-    # Exact hinge pin centerline: mounted flush on front-aisle edge of M3_Driver_Partition pillar!
-    # Shifting hinge pin 4 mm forward of y_pillar_f guarantees >= 4 mm swing clearance against pillar!
+    # Exact hinge pin centerline: mounted flush on front-aisle edge of extended M3_Driver_Partition pillar (X=+0.1400)!
     hinge_origin = Vector((x_aisle, y_pillar_f - 0.0045, 0.5650))
 
     # Door leaf local bounds (Origin = hinge_origin, rotation = (0, 0, 0)):
-    #   x in [0.000, +0.040 m] (40 mm thick, aisle face flush with x_aisle = +0.260 m!)
-    #   y in [y_front_loc, -0.002 m] where y_front_loc leaves crisp 6.5 mm seam gap before y_ped_r!
-    #   z in [0.000, +0.510 m] (world Z = +0.565 .. +1.075 m -> 25 mm above driver floor!)
-    y_front_world = y_ped_r + 0.0070
-    y_front_loc = y_front_world - hinge_origin.y  # ~ -0.912 m
+    #   x in [0.000, +0.040 m] (40 mm thick, aisle face flush with X = +0.1400 m!)
+    #   y in [y_front_loc, -0.0015 m] (crisp 5.5 mm closed seam with outer-right flank of dash pedestal!)
+    #   z in [0.000, +0.540 m] (world Z = +0.565 .. +1.105 m -> completely shields M4_ZF_Gearbox_Keypad!)
+    y_front_world = y_ped_r + 0.0055
+    y_front_loc = y_front_world - hinge_origin.y
     y_rear_loc = -0.0015
-    door_h = 0.510   # top at Z = +1.075 m
+    door_h = 0.540   # top of leaf at Z = +1.105 m (armrest cap crown at Z = +1.113 m!)
     door_th = 0.040  # 40 mm thick
 
     # Materials (100% Cold & Dark reused from M4_Dashboard_Body & M4_Column_Shroud)
@@ -124,18 +237,17 @@ def build_driver_cab_door() -> bpy.types.Object:
     # Subtle proud aisle-side rectangular accent trim panel (low-relief OEM styling molding!)
     add_local_box(bm, uv_layer, -0.0022, 0.002, y_front_loc + 0.075, y_rear_loc - 0.065, 0.055, 0.315, 0.0020, 2, M_WALL)
 
-    # 2. Sleek Molded Dark-Charcoal Top Armrest Cap Rail (44 mm W x 28 mm H, world Z = +1.055 .. +1.083 m!)
-    # Smoothly rounded ergonomic rail running the entire length of the door top!
+    # 2. Sleek Molded Dark-Charcoal Top Armrest Cap Rail (44 mm W x 28 mm H, world Z = +1.085 .. +1.113 m!)
     ys_cap = [y_front_loc - 0.001, y_front_loc + 0.018, 0.5 * (y_front_loc + y_rear_loc), y_rear_loc - 0.018, y_rear_loc + 0.001]
     cap_xsec = [
-        (-0.002, 0.490),
-        (-0.002, 0.506),
-        ( 0.005, 0.516),
-        ( 0.014, 0.518),
-        ( 0.026, 0.518),
-        ( 0.035, 0.516),
-        ( 0.042, 0.506),
-        ( 0.042, 0.490),
+        (-0.002, door_h - 0.020),
+        (-0.002, door_h - 0.004),
+        ( 0.005, door_h + 0.006),
+        ( 0.014, door_h + 0.008),
+        ( 0.026, door_h + 0.008),
+        ( 0.035, door_h + 0.006),
+        ( 0.042, door_h - 0.004),
+        ( 0.042, door_h - 0.020),
     ]
     cap_rings = []
     for idx_y, yv in enumerate(ys_cap):

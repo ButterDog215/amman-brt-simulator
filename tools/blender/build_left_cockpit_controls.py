@@ -469,14 +469,18 @@ def build_left_console_assembly(
     # (We'll fix 1C cleanly right now before finishing this file!)
     for idx in range(5):
         name = f"M4_Console_Sw_{idx + 1:02d}"
-        # Arrayed cleanly across X at Y = -4.800 m so local +X=(+1,0,0) rocks +/-14 deg fore-aft!
+        # Arrayed cleanly across X at Y = -4.800 m, rotated 180 deg around +Z so local +Y=(0,-1,0)
+        # points strictly NORTH (forward toward windshield) and ALL labels read upright from DriverPOV!
+        # Keep C01 (unlit royal-blue HOLD) at X = 1.0752 (driver-side inner slot closest to hand/EMG).
         x_sw = sx_c + (-2.0 + idx) * ROCKER_PITCH
         hinge_w = Vector((x_sw, sy_c, C_HINGE_Z))
         u0 = (idx + 0.05) / 5.0
         u1 = (idx + 0.95) / 5.0
         side_mat = mats["blue_unlit"] if idx == 0 else mats["abs"]
         bm_s = build_drum_rocker_bmesh(u0, u1, 0.02, 0.98, hx=0.0097, r_arc=0.0186, mat_side=0, mat_face=1)
-        sobj = rpc.finalize_mesh_obj(name, bm_s, [side_mat, mats["console_sw"]], col, hinge_w, Matrix.Identity(3), apply_wn=False)
+        sobj = rpc.finalize_mesh_obj(
+            name, bm_s, [side_mat, mats["console_sw"]], col, hinge_w, Matrix.Rotation(math.pi, 3, "Z"), apply_wn=False
+        )
         console_sws.append(sobj)
     print(f"  Built 5 standalone clickable console switches M4_Console_Sw_01..05: {sum(len(p.vertices)-2 for p in console_sws[0].data.polygons)} tris each")
 
@@ -758,7 +762,7 @@ def verify_all_m23i_assertions(console_objs: dict, left_rockers: list[bpy.types.
     for obj, deg, r_base, r_half in [
         (bpy.data.objects.get("M4_Rocker_L05"), +14.0, R_left, 0.0202),
         (bpy.data.objects.get("M4_Rocker_L09"), -14.0, R_left, 0.0202),
-        (bpy.data.objects.get("M4_Console_Sw_01"), +14.0, Matrix.Identity(3), 0.0192),
+        (bpy.data.objects.get("M4_Console_Sw_01"), +14.0, Matrix.Rotation(math.pi, 3, "Z"), 0.0192),
     ]:
         orig = obj.rotation_euler.copy()
         R_loc = Matrix.Rotation(math.radians(deg), 3, "X")
