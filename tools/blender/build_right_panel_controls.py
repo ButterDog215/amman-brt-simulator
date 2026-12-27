@@ -53,15 +53,14 @@ ROCKER_PITCH = POCKET_W + WALL_T  # 22.4 mm center-to-center pitch!
 
 
 # ---------------------------------------------------------------------------
-# Materials
+# Materials (100% Cold & Dark — ZERO Emission Strength & ZERO Emission Links!)
 # ---------------------------------------------------------------------------
-def make_emissive_printed_mat(
+def make_unlit_printed_mat(
     name: str,
     albedo_png: str,
-    emit_png: str,
-    emit_strength: float,
-    roughness: float = 0.36,
-    coat_weight: float = 0.12,
+    roughness: float = 0.34,
+    coat_weight: float = 0.16,
+    coat_roughness: float = 0.16,
     diffuse_rgba: tuple[float, float, float, float] = (0.04, 0.045, 0.05, 1.0),
 ) -> bpy.types.Material:
     mat = dsh.get_or_create_mat(name)
@@ -70,23 +69,18 @@ def make_emissive_printed_mat(
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled"); bsdf.location = (120, 0)
     dsh.set_bsdf(bsdf, "Roughness", roughness)
     dsh.set_bsdf(bsdf, "Coat Weight", coat_weight)
-    dsh.set_bsdf(bsdf, "Coat Roughness", 0.18)
+    dsh.set_bsdf(bsdf, "Coat Roughness", coat_roughness)
     dsh.set_bsdf(bsdf, "Specular IOR Level", 0.52)
-    dsh.set_bsdf(bsdf, "Emission Strength", emit_strength)
+    dsh.set_bsdf(bsdf, "Emission Strength", 0.0)
+    dsh.set_bsdf(bsdf, "Emission Color", (0.0, 0.0, 0.0, 1.0))
 
     uv = nt.nodes.new("ShaderNodeTexCoord"); uv.location = (-660, 0)
-    tex_c = nt.nodes.new("ShaderNodeTexImage"); tex_c.location = (-360, 170)
+    tex_c = nt.nodes.new("ShaderNodeTexImage"); tex_c.location = (-360, 120)
     tex_c.image = dsh.load_image_fresh(os.path.join(TEX_DIR, albedo_png), "sRGB")
     tex_c.extension = "CLIP"
 
-    tex_e = nt.nodes.new("ShaderNodeTexImage"); tex_e.location = (-360, -150)
-    tex_e.image = dsh.load_image_fresh(os.path.join(TEX_DIR, emit_png), "sRGB")
-    tex_e.extension = "CLIP"
-
     nt.links.new(uv.outputs["UV"], tex_c.inputs["Vector"])
-    nt.links.new(uv.outputs["UV"], tex_e.inputs["Vector"])
     nt.links.new(tex_c.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(tex_e.outputs["Color"], bsdf.inputs["Emission Color"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
     mat.diffuse_color = diffuse_rgba
@@ -101,37 +95,31 @@ def create_right_control_materials() -> dict[str, bpy.types.Material]:
         mats["abs"] = dsh.get_or_create_mat("MAT_Column_Shroud_Plastic")
     mats["silver"] = bpy.data.materials.get("MAT_Dash_Silver_Bezel_Rim")
     mats["tunnel"] = bpy.data.materials.get("MAT_Dash_Tunnel_Matte")
-    mats["rockers"] = make_emissive_printed_mat(
+    mats["rockers"] = make_unlit_printed_mat(
         "MAT_Right_Rockers_Printed",
         "right_panel_rockers_atlas.png",
-        "right_panel_rockers_emit.png",
-        emit_strength=1.45,
         roughness=0.34,
         coat_weight=0.14,
     )
-    mats["tacho"] = make_emissive_printed_mat(
+    mats["tacho"] = make_unlit_printed_mat(
         "MAT_Right_Tachograph_Printed",
         "right_panel_tachograph.png",
-        "right_panel_tachograph_emit.png",
-        emit_strength=1.15,
-        roughness=0.30,
-        coat_weight=0.25,
+        roughness=0.26,
+        coat_weight=0.34,
+        coat_roughness=0.10,
     )
-    mats["zf"] = make_emissive_printed_mat(
+    mats["zf"] = make_unlit_printed_mat(
         "MAT_ZF_Keypad_Printed",
         "zf_keypad_face.png",
-        "zf_keypad_emit.png",
-        emit_strength=1.60,
         roughness=0.34,
-        coat_weight=0.15,
+        coat_weight=0.18,
     )
-    mats["aux"] = make_emissive_printed_mat(
+    mats["aux"] = make_unlit_printed_mat(
         "MAT_Right_AuxMeter_Printed",
         "right_panel_aux_meter.png",
-        "right_panel_aux_meter_emit.png",
-        emit_strength=0.95,
-        roughness=0.28,
-        coat_weight=0.22,
+        roughness=0.24,
+        coat_weight=0.36,
+        coat_roughness=0.09,
     )
     return mats
 
@@ -864,7 +852,22 @@ def verify_all_m23g_assertions(
         assert d1 >= 20.0 and d2 >= 20.0
     right_stalk.rotation_euler = orig_r
     bpy.context.view_layer.update()
-    print("  ALL M2.3g HARD ASSERTIONS PASSED 100%!\n")
+    # 8. ZERO EMISSION HARD GATE (Cold & Dark across ALL M4_Driver_Cockpit materials!)
+    col_m4 = bpy.data.collections.get("M4_Driver_Cockpit")
+    checked_mats = set()
+    for o in col_m4.objects:
+        for m in o.data.materials:
+            if m and m.name not in checked_mats:
+                checked_mats.add(m.name)
+                if m.use_nodes:
+                    bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                    if bsdf is not None:
+                        es = bsdf.inputs.get("Emission Strength").default_value if bsdf.inputs.get("Emission Strength") else 0.0
+                        ec_linked = bsdf.inputs.get("Emission Color").is_linked if bsdf.inputs.get("Emission Color") else False
+                        assert abs(es) < 1e-6, f"Material {m.name} still has Emission Strength={es}!"
+                        assert not ec_linked, f"Material {m.name} still has Emission Color linked!"
+    print(f"  Zero-Emission Cold & Dark Gate: PASSED across all {len(checked_mats)} M4 materials!")
+    print("  ALL M2.3g/M2.3h RIGHT-PANEL ASSERTIONS PASSED 100%!\n")
 
 
 def main() -> None:

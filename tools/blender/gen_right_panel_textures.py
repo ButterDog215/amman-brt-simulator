@@ -214,19 +214,22 @@ def draw_rocker_icon(u: np.ndarray, v: np.ndarray, slot: int) -> np.ndarray:
 
 
 def generate_rockers_atlas(rng: np.random.Generator) -> None:
+    """1024x256 Cold & Dark unlit rocker atlas: crisp daylight white icons, dark smoked lens slits,
+    satin unlit dark-crimson hazard icon (#8A2424), pure black #000000 emission map."""
     w, h = 1024, 256
     base = np.array([21.0, 23.0, 26.0], dtype=np.float32)  # #15171A matte black
     img = np.broadcast_to(base, (h, w, 3)).copy()
     img += rng.normal(0.0, 1.4, (h, w, 1)).astype(np.float32)
-    emit = np.zeros((h, w, 3), dtype=np.float32)
+    emit = np.zeros((h, w, 3), dtype=np.float32)  # 100% Cold & Dark!
 
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     v = 1.0 - (yy / float(h))  # +v UP!
     col_w = w / 16.0
-    white = np.array([240.0, 242.0, 246.0], dtype=np.float32)
-    pale_gray = np.array([150.0, 158.0, 168.0], dtype=np.float32)
-    green_glow = np.array([28.0, 232.0, 98.0], dtype=np.float32)
-    red_hazard = np.array([235.0, 48.0, 40.0], dtype=np.float32)
+    white = np.array([238.0, 240.0, 244.0], dtype=np.float32)
+    pale_gray = np.array([128.0, 134.0, 142.0], dtype=np.float32)
+    smoked_lens = np.array([24.0, 34.0, 29.0], dtype=np.float32)   # #18221D unlit smoked lens slit!
+    lens_rim = np.array([11.0, 15.0, 13.0], dtype=np.float32)      # subtle dark recessed bezel
+    crimson_unlit = np.array([138.0, 36.0, 36.0], dtype=np.float32)  # #8A2424 unlit satin dark-crimson hazard!
 
     for s in range(16):
         x0 = int(round(s * col_w))
@@ -234,63 +237,52 @@ def generate_rockers_atlas(rng: np.random.Generator) -> None:
         sub_u = (xx[:, x0:x1] - x0) / col_w
         sub_v = v[:, x0:x1]
 
-        # Bank 2 (slots 8..15): authentic two-tone subtle pale-gray translucent lower actuator half!
+        # Bank 2 (slots 8..15): authentic unlit two-tone subtle slate-gray lower actuator half
         if s >= 8:
             lower_m = (1.0 - smoothstep(0.36, 0.40, sub_v)) * smoothstep(0.04, 0.08, sub_v) * smoothstep(0.08, 0.14, sub_u) * (1.0 - smoothstep(0.86, 0.92, sub_u))
-            img[:, x0:x1] = img[:, x0:x1] * (1.0 - 0.72 * lower_m[..., None]) + pale_gray * (0.72 * lower_m[..., None])
+            img[:, x0:x1] = img[:, x0:x1] * (1.0 - 0.62 * lower_m[..., None]) + pale_gray * (0.62 * lower_m[..., None])
         else:
-            # Subtle white/pale-gray lower actuator bar on Bank 1
-            bar_d = sd_box(sub_u, sub_v, 0.50, 0.20, 0.24, 0.032, 0.010)
-            bar_m = 1.0 - smoothstep(0.0, 0.025, bar_d)
-            if s == 6:  # Bank 1 Switch #7: vivid glowing emerald-green indicator lens!
-                lens_d = sd_box(sub_u, sub_v, 0.50, 0.20, 0.28, 0.055, 0.015)
-                lens_m = 1.0 - smoothstep(0.0, 0.028, lens_d)
-                img[:, x0:x1] = img[:, x0:x1] * (1.0 - lens_m[..., None]) + green_glow * lens_m[..., None]
-                emit[:, x0:x1] = np.maximum(emit[:, x0:x1], green_glow * lens_m[..., None])
-            else:
-                img[:, x0:x1] = img[:, x0:x1] * (1.0 - 0.55 * bar_m[..., None]) + pale_gray * (0.55 * bar_m[..., None])
+            # Bank 1 (slots 0..7 including R07): uniform unlit dark smoked polycarbonate lens slit (#18221D)
+            lens_d = sd_box(sub_u, sub_v, 0.50, 0.20, 0.26, 0.042, 0.012)
+            lens_m = 1.0 - smoothstep(0.0, 0.022, lens_d)
+            rim_m = 1.0 - smoothstep(0.0, 0.022, np.abs(lens_d) - 0.014)
+            img[:, x0:x1] = img[:, x0:x1] * (1.0 - lens_m[..., None]) + smoked_lens * lens_m[..., None]
+            img[:, x0:x1] = img[:, x0:x1] * (1.0 - 0.70 * rim_m[..., None]) + lens_rim * (0.70 * rim_m[..., None])
 
-        # Upper crisp pictogram icon
+        # Upper crisp daylight pictogram icon (R10 hazard in unlit dark crimson #8A2424, zero emit)
         icon_m = draw_rocker_icon(sub_u, sub_v, s)
-        col = red_hazard if s == 9 else white
+        col = crimson_unlit if s == 9 else white
         img[:, x0:x1] = img[:, x0:x1] * (1.0 - icon_m[..., None]) + col * icon_m[..., None]
-        if s == 9:
-            emit[:, x0:x1] = np.maximum(emit[:, x0:x1], red_hazard * 0.45 * icon_m[..., None])
 
     write_png(os.path.join(OUT_DIR, "right_panel_rockers_atlas.png"), np.clip(img, 0, 255).astype(np.uint8))
     write_png(os.path.join(OUT_DIR, "right_panel_rockers_emit.png"), np.clip(emit, 0, 255).astype(np.uint8))
-    print("  Wrote right_panel_rockers_atlas.png & right_panel_rockers_emit.png")
+    print("  Wrote COLD & DARK right_panel_rockers_atlas.png & black emit")
 
 
 def generate_tachograph(rng: np.random.Generator) -> None:
+    """1024x420 Cold & Dark tachograph: crisp printed chassis markings + unlit dark olive-charcoal LCD (#121A16)."""
     w, h = 1024, 420
     base = np.array([20.0, 22.0, 25.0], dtype=np.float32)  # #141619 matte black
     img = np.broadcast_to(base, (h, w, 3)).copy()
     img += rng.normal(0.0, 1.5, (h, w, 1)).astype(np.float32)
-    emit = np.zeros((h, w, 3), dtype=np.float32)
+    emit = np.zeros((h, w, 3), dtype=np.float32)  # 100% Cold & Dark!
 
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     py = (h - 1) - yy  # +py UP in pixels!
 
-    # 1. Upper-left recessed dark-green backlit miniature LCD (x in [54, 446], py in [218, 368])
-    lcd_bg = np.array([15.0, 48.0, 26.0], dtype=np.float32)
-    lcd_fg = np.array([123.0, 242.0, 154.0], dtype=np.float32)  # #7BF29A crisp pale-green LCD!
+    # 1. Powered-off reflective dark olive-charcoal LCD screen (#121A16, ZERO lit digits/bars!)
+    lcd_off = np.array([18.0, 26.0, 22.0], dtype=np.float32)   # #121A16
+    lcd_shd = np.array([9.0, 12.0, 11.0], dtype=np.float32)    # subtle matte inner bezel shadow
     d_lcd = sd_box(xx, py, 250.0, 294.0, 194.0, 74.0, 10.0)
     m_lcd = 1.0 - smoothstep(0.0, 2.0, d_lcd)
+    # Inner recess shadow along top/left edges of powered-off LCD glass
+    m_inner_shd = smoothstep(-14.0, -1.0, d_lcd) * m_lcd
     d_lcd_rim = np.abs(d_lcd) - 3.5
     m_rim = 1.0 - smoothstep(0.0, 2.0, d_lcd_rim)
 
-    img = img * (1.0 - m_lcd[..., None]) + lcd_bg * m_lcd[..., None]
-    img = img * (1.0 - 0.5 * m_rim[..., None]) + np.array([48.0, 52.0, 58.0]) * (0.5 * m_rim[..., None])
-    emit = np.maximum(emit, lcd_bg * 0.45 * m_lcd[..., None])
-
-    # Crisp LCD text: "14:06  0 km/h"
-    m_txt1 = draw_text_mask(xx, py, "14:06", 156.0, 314.0, 24.0, 42.0, 7.0, 2.8)
-    m_txt2 = draw_text_mask(xx, py, "0 km/h", 342.0, 314.0, 18.0, 34.0, 5.0, 2.4)
-    m_bar = 1.0 - smoothstep(0.0, 1.5, sd_box(xx, py, 250.0, 252.0, 165.0, 3.0, 1.0))
-    m_lcd_all = np.clip(np.maximum(np.maximum(m_txt1, m_txt2), 0.5 * m_bar), 0.0, 1.0) * m_lcd
-    img = img * (1.0 - m_lcd_all[..., None]) + lcd_fg * m_lcd_all[..., None]
-    emit = np.maximum(emit, lcd_fg * 0.85 * m_lcd_all[..., None])
+    img = img * (1.0 - m_lcd[..., None]) + lcd_off * m_lcd[..., None]
+    img = img * (1.0 - 0.55 * m_inner_shd[..., None]) + lcd_shd * (0.55 * m_inner_shd[..., None])
+    img = img * (1.0 - 0.55 * m_rim[..., None]) + np.array([42.0, 46.0, 50.0]) * (0.55 * m_rim[..., None])
 
     # 2. Slim SD/Driver-Card slot below LCD + 4 silver-outlined circular buttons (M, ^, v, OK)
     d_slot = sd_box(xx, py, 250.0, 174.0, 140.0, 7.0, 3.0)
@@ -319,12 +311,10 @@ def generate_tachograph(rng: np.random.Generator) -> None:
     img = img * (1.0 - 0.85 * m_brand[..., None]) + white * (0.85 * m_brand[..., None])
     img = img * (1.0 - 0.55 * m_sub[..., None]) + silver * (0.55 * m_sub[..., None])
 
-    # Subtle micro-spec line bars
     for row_y, bw in ((210.0, 180.0), (186.0, 150.0)):
         m_ln = 1.0 - smoothstep(0.0, 1.5, sd_box(xx, py, 730.0, row_y, bw, 2.5, 1.0))
         img = img * (1.0 - 0.30 * m_ln[..., None]) + silver * (0.30 * m_ln[..., None])
 
-    # Twin circular CE & KL badge icons bottom-right
     for bx, lbl in ((835.0, "CE"), (925.0, "KL")):
         by = 96.0
         dr = np.sqrt((xx - bx) ** 2 + (py - by) ** 2)
@@ -335,24 +325,25 @@ def generate_tachograph(rng: np.random.Generator) -> None:
 
     write_png(os.path.join(OUT_DIR, "right_panel_tachograph.png"), np.clip(img, 0, 255).astype(np.uint8))
     write_png(os.path.join(OUT_DIR, "right_panel_tachograph_emit.png"), np.clip(emit, 0, 255).astype(np.uint8))
-    print("  Wrote right_panel_tachograph.png & right_panel_tachograph_emit.png")
+    print("  Wrote COLD & DARK right_panel_tachograph.png & black emit")
 
 
 def generate_zf_keypad(rng: np.random.Generator) -> None:
-    """1024x440: 2 rows x 6 cols — Upper row 6 mode buttons, Lower row 1 2 3 D N R w/ vivid green bars!"""
+    """1024x440 Cold & Dark ZF keypad: crisp daylight white legends + unlit dark smoked-green lens bars (#16261C)."""
     w, h = 1024, 440
     base = np.array([22.0, 24.0, 28.0], dtype=np.float32)
     img = np.broadcast_to(base, (h, w, 3)).copy()
     img += rng.normal(0.0, 1.4, (h, w, 1)).astype(np.float32)
-    emit = np.zeros((h, w, 3), dtype=np.float32)
+    emit = np.zeros((h, w, 3), dtype=np.float32)  # 100% Cold & Dark!
 
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     py = (h - 1) - yy  # +py UP!
 
     col_w = w / 6.0
-    white = np.array([242.0, 244.0, 248.0], dtype=np.float32)
-    soft_w = np.array([196.0, 202.0, 210.0], dtype=np.float32)
-    green = np.array([28.0, 232.0, 98.0], dtype=np.float32)  # #1CE862 vivid glowing emerald green!
+    white = np.array([238.0, 240.0, 244.0], dtype=np.float32)
+    soft_w = np.array([194.0, 200.0, 208.0], dtype=np.float32)
+    smoked_green = np.array([22.0, 38.0, 28.0], dtype=np.float32)  # #16261C unlit smoked-green lens!
+    lens_bevel = np.array([11.0, 18.0, 14.0], dtype=np.float32)    # #0B120E dark beveled lens frame!
 
     # Upper Row (py in [220, 440]): 6 secondary mode/diagnostic buttons
     top_labels = ["M", "ECO", "HILL", "DIAG", "^", "v"]
@@ -363,12 +354,11 @@ def generate_zf_keypad(rng: np.random.Generator) -> None:
         ch = 44.0 if len(lbl) <= 2 else 32.0
         m = draw_text_mask(xx, py, lbl, cx, cy, cw, ch, 5.0, 3.0)
         img = img * (1.0 - 0.85 * m[..., None]) + soft_w * (0.85 * m[..., None])
-        # Subtle recessed border frame per cap
         d_b = np.abs(sd_box(xx, py, cx, cy, col_w * 0.43, 88.0, 12.0)) - 2.0
         mb = 1.0 - smoothstep(0.0, 2.0, d_b)
         img = img * (1.0 - 0.25 * mb[..., None]) + np.array([62.0, 66.0, 72.0]) * (0.25 * mb[..., None])
 
-    # Lower Row (py in [0, 220]): 6 primary ZF Ecolife gear buttons (1, 2, 3, D, N, R) + glowing emerald-green bars!
+    # Lower Row (py in [0, 220]): 6 primary ZF Ecolife gear buttons (1, 2, 3, D, N, R) + unlit dark smoked-green lenses!
     bot_labels = ["1", "2", "3", "D", "N", "R"]
     for idx, lbl in enumerate(bot_labels):
         cx = (idx + 0.5) * col_w
@@ -376,62 +366,58 @@ def generate_zf_keypad(rng: np.random.Generator) -> None:
         cy_bar = 54.0
         m_l = draw_text_mask(xx, py, lbl, cx, cy_lbl, 46.0, 76.0, 6.0, 5.5)
         img = img * (1.0 - m_l[..., None]) + white * m_l[..., None]
-        emit = np.maximum(emit, white * 0.35 * m_l[..., None])
 
-        # Vivid glowing emerald-green backlit indicator bar beneath each gear letter!
+        # Unlit dark smoked-green translucent polycarbonate lens bar (#16261C) w/ subtle dark bevel (#0B120E)
         d_g = sd_box(xx, py, cx, cy_bar, col_w * 0.31, 18.0, 6.0)
-        m_g = 1.0 - smoothstep(0.0, 2.4, d_g)
-        img = img * (1.0 - m_g[..., None]) + green * m_g[..., None]
-        emit = np.maximum(emit, green * m_g[..., None])
+        m_g = 1.0 - smoothstep(0.0, 2.2, d_g)
+        m_bevel = 1.0 - smoothstep(0.0, 2.2, np.abs(d_g) - 2.6)
+        img = img * (1.0 - m_g[..., None]) + smoked_green * m_g[..., None]
+        img = img * (1.0 - 0.85 * m_bevel[..., None]) + lens_bevel * (0.85 * m_bevel[..., None])
 
     write_png(os.path.join(OUT_DIR, "zf_keypad_face.png"), np.clip(img, 0, 255).astype(np.uint8))
     write_png(os.path.join(OUT_DIR, "zf_keypad_emit.png"), np.clip(emit, 0, 255).astype(np.uint8))
-    print("  Wrote zf_keypad_face.png & zf_keypad_emit.png")
+    print("  Wrote COLD & DARK zf_keypad_face.png & black emit")
 
 
 def generate_aux_meter(rng: np.random.Generator) -> None:
-    """256x176: Compact lower-right auxiliary digital timer/meter (recessed pale-gray LCD '00:00' + tiny red LED dot)."""
-    w, h = 256, 176
+    """512x320 Cold & Dark auxiliary digital meter: unlit powered-off dark slate-gray LCD glass (#171C1B, ZERO digits!)."""
+    w, h = 512, 320
     base = np.array([22.0, 24.0, 27.0], dtype=np.float32)
     img = np.broadcast_to(base, (h, w, 3)).copy()
     img += rng.normal(0.0, 1.2, (h, w, 1)).astype(np.float32)
-    emit = np.zeros((h, w, 3), dtype=np.float32)
+    emit = np.zeros((h, w, 3), dtype=np.float32)  # 100% Cold & Dark!
 
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     py = (h - 1) - yy  # +py UP!
 
-    # Recessed pale-gray LCD window (centered slightly upper-left)
-    lcd_bg = np.array([154.0, 164.0, 158.0], dtype=np.float32)
-    lcd_fg = np.array([24.0, 30.0, 28.0], dtype=np.float32)
-    d_lcd = sd_box(xx, py, 128.0, 102.0, 96.0, 44.0, 6.0)
-    m_lcd = 1.0 - smoothstep(0.0, 1.8, d_lcd)
-    d_rim = np.abs(d_lcd) - 2.5
-    m_rim = 1.0 - smoothstep(0.0, 1.5, d_rim)
+    # Powered-off recessed dark slate-gray LCD glass window (#171C1B, ZERO lit digits!)
+    lcd_off = np.array([23.0, 28.0, 27.0], dtype=np.float32)   # #171C1B
+    lcd_shd = np.array([10.0, 12.0, 12.0], dtype=np.float32)
+    d_lcd = sd_box(xx, py, 256.0, 186.0, 192.0, 82.0, 12.0)
+    m_lcd = 1.0 - smoothstep(0.0, 2.4, d_lcd)
+    m_inner_shd = smoothstep(-16.0, -1.0, d_lcd) * m_lcd
+    d_rim = np.abs(d_lcd) - 4.0
+    m_rim = 1.0 - smoothstep(0.0, 2.0, d_rim)
 
-    img = img * (1.0 - m_lcd[..., None]) + lcd_bg * m_lcd[..., None]
-    img = img * (1.0 - 0.55 * m_rim[..., None]) + np.array([10.0, 11.0, 13.0]) * (0.55 * m_rim[..., None])
-    emit = np.maximum(emit, lcd_bg * 0.22 * m_lcd[..., None])
+    img = img * (1.0 - m_lcd[..., None]) + lcd_off * m_lcd[..., None]
+    img = img * (1.0 - 0.55 * m_inner_shd[..., None]) + lcd_shd * (0.55 * m_inner_shd[..., None])
+    img = img * (1.0 - 0.65 * m_rim[..., None]) + np.array([10.0, 11.0, 13.0]) * (0.65 * m_rim[..., None])
 
-    # Crisp dark digital "00:00" digits on pale-gray LCD
-    m_txt = draw_text_mask(xx, py, "00:00", 128.0, 102.0, 26.0, 46.0, 7.0, 3.0, aa=1.2) * m_lcd
-    img = img * (1.0 - 0.92 * m_txt[..., None]) + lcd_fg * (0.92 * m_txt[..., None])
+    # Unlit dark burgundy status LED lens (powered OFF, ZERO glow!) + 2 matte micro-button ticks
+    dark_led = np.array([42.0, 18.0, 18.0], dtype=np.float32)
+    dr = np.sqrt((xx - 416.0) ** 2 + (py - 54.0) ** 2)
+    m_dot = 1.0 - smoothstep(8.0, 11.5, dr)
+    img = img * (1.0 - m_dot[..., None]) + dark_led * m_dot[..., None]
 
-    # Tiny red status LED dot in lower-right bezel corner + 2 tiny micro-button ticks on left
-    red_led = np.array([245.0, 38.0, 32.0], dtype=np.float32)
-    dr = np.sqrt((xx - 208.0) ** 2 + (py - 30.0) ** 2)
-    m_dot = 1.0 - smoothstep(4.5, 6.8, dr)
-    img = img * (1.0 - m_dot[..., None]) + red_led * m_dot[..., None]
-    emit = np.maximum(emit, red_led * 0.95 * m_dot[..., None])
-
-    silver = np.array([175.0, 180.0, 188.0], dtype=np.float32)
-    for bx in (56.0, 96.0):
-        d_b = sd_box(xx, py, bx, 30.0, 12.0, 6.0, 2.5)
-        m_b = 1.0 - smoothstep(0.0, 1.4, d_b)
-        img = img * (1.0 - 0.35 * m_b[..., None]) + silver * (0.35 * m_b[..., None])
+    silver = np.array([155.0, 160.0, 168.0], dtype=np.float32)
+    for bx in (112.0, 192.0):
+        d_b = sd_box(xx, py, bx, 54.0, 24.0, 10.0, 4.0)
+        m_b = 1.0 - smoothstep(0.0, 1.8, d_b)
+        img = img * (1.0 - 0.30 * m_b[..., None]) + silver * (0.30 * m_b[..., None])
 
     write_png(os.path.join(OUT_DIR, "right_panel_aux_meter.png"), np.clip(img, 0, 255).astype(np.uint8))
     write_png(os.path.join(OUT_DIR, "right_panel_aux_meter_emit.png"), np.clip(emit, 0, 255).astype(np.uint8))
-    print("  Wrote right_panel_aux_meter.png & right_panel_aux_meter_emit.png")
+    print("  Wrote COLD & DARK right_panel_aux_meter.png (512x320) & black emit")
 
 
 def main() -> None:

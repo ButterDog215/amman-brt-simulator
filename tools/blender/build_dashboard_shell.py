@@ -846,82 +846,98 @@ def build_3panel_fascia(bm: bmesh.types.BMesh, uv_layer) -> dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
-# STEP 3A/3B — Raised Sleek Continuous Brow (Center Crown Z=1.335m -> Downward Right -> Passenger Z=1.185m)
+# STEP 2 (M2.3h) — Flush Upper Cowl Hugged Tightly Over All 3 Silver Bezel Rims (Zero Gaps/Clips!)
 # ---------------------------------------------------------------------------
 def build_upper_cowl(bm: bmesh.types.BMesh, uv_layer, ext: ExteriorBoundary) -> float:
     rw = get_right_wing_frame()
     ro_top = rw["ro_top"]
 
+    # Dense stations across all 3 panels + smooth miter transitions at X=0.990 & X=0.540 + outer corners!
     xs_raw = [
-        1.213, 1.185, 1.135, 1.075, 1.020,
-        0.994, 0.990, 0.986,
+        1.213, 1.200, 1.182, 1.155, 1.110, 1.055, 1.012,
+        0.995, 0.990, 0.985,
         0.955, 0.910, 0.855, 0.805, 0.765, 0.720, 0.670, 0.615, 0.568,
-        0.544, 0.540, 0.536,
-        0.485, 0.425, 0.360, 0.295, 0.230, 0.175, 0.145,
-        0.070, -0.020, -0.140, -0.270, -0.400,
-        -0.540, -0.680, -0.820, -0.960, -1.080, -1.165, -1.213,
+        0.546, 0.540, 0.534,
+        0.485, 0.425, 0.360, 0.295, 0.230, 0.180, 0.155, 0.142,
+        0.095, 0.020, -0.090, -0.220, -0.360,
+        -0.520, -0.680, -0.840, -0.980, -1.095, -1.170, -1.213,
     ]
-    seam_xs = {0.990, 0.540}
 
-    def cowl_eval(x: float) -> tuple[float, float, float, float, float]:
+    # Exact outer-top crest trajectories of the 3 silver bezel rims (queried directly from panel geometry):
+    # Left Wing top silver crest:   (0.990, -5.512, 1.294) -> (1.185, -5.348, 1.278)
+    # Center Panel arched crest:    (0.990, -5.512, 1.294) -> (0.765, -5.517, 1.301) -> (0.540, -5.512, 1.294)
+    # Right Wing downward crest:    (0.540, -5.512, 1.294) -> (0.147, -5.291, 1.163)
+    def cowl_eval(x: float) -> tuple[float, float, float, float, float, float]:
+        """Returns (y_f, y_r, y_seat, z_f, z_c, z_seat) where (y_seat, z_seat) seats tightly
+        1.5 mm OVER the top-back shoulder of the silver bezel rims (ZERO gap, ZERO left clip, ZERO miter poke!)."""
         if x >= 0.990:
-            t = min(1.0, (x - 0.990) / (LO_TOP.x - 0.990))
-            y_rim = CL_TOP.y * (1 - t) + LO_TOP.y * t
-            z_rim = CL_TOP.z * (1 - t) + LO_TOP.z * t
-            y_r, z_c, z_u = y_rim + 0.032, z_rim + 0.033, z_rim + 0.002
+            # Smoothly follow Left Wing silver top rim and wrap cleanly around outer-left rounded corner (x>1.182)
+            t = min(1.0, (x - 0.990) / (1.185 - 0.990))
+            y_s = -5.512 * (1.0 - t) + (-5.348) * t
+            z_s = 1.294 * (1.0 - t) + 1.278 * t
+            # Gently tuck forward right at the far-left wall edge (x=1.185..1.213) to prevent any left-corner clip!
+            t_wall = smoothstep(1.180, 1.213, x)
+            y_r = y_s + 0.012 * (1.0 - 0.55 * t_wall)
+            y_seat = y_s - 0.003
+            z_c = z_s + 0.028 * (1.0 - 0.12 * t_wall)
+            z_seat = z_s - 0.0025
         elif x >= 0.540:
-            # Arched binnacle hood crowns cleanly at Z = +1.335 m, Y_lip = -5.480 m!
+            # Center arched binnacle hood hugging Center silver rim tightly, crowning cleanly at Z = +1.335 m!
             u = (x - 0.765) / 0.225
             arch = max(0.0, 1.0 - u * u)
-            y_r = CL_TOP.y + 0.033 + 0.012 * (arch ** 0.85)  # peaks at -5.480 m!
-            z_c = CL_TOP.z + 0.030 + 0.015 * (arch ** 0.80)  # peaks at +1.335 m!
-            z_u = CL_TOP.z + 0.002 + 0.010 * (arch ** 0.80)
+            y_s = -5.512 - 0.005 * (arch ** 0.85)
+            z_s = 1.294 + 0.007 * (arch ** 0.85)
+            y_r = y_s + 0.015 + 0.008 * (arch ** 0.85)  # sleek hooded lip (-5.494 m peak)
+            y_seat = y_s - 0.002
+            z_c = 1.322 + 0.013 * (arch ** 0.80)        # exact Z = +1.3350 m crown!
+            z_seat = z_s - 0.0025
         elif x >= ro_top.x:
-            # Smooth continuous downward sweep hugging CR_TOP -> RO_TOP (Z: 1.320 -> 1.195 m!)
+            # Continuous downward sweep tightly hugging Right Wing silver top rim CR_TOP -> RO_TOP (ZERO slit!)
             t = (0.540 - x) / (0.540 - ro_top.x)
-            y_rim = CR_TOP.y * (1 - t) + ro_top.y * t
-            z_rim = CR_TOP.z * (1 - t) + ro_top.z * t
-            y_r = y_rim + 0.016
-            z_c = (CL_TOP.z + 0.030) * (1 - t) + 1.195 * t
-            z_u = z_rim + 0.010
+            y_s = -5.512 * (1.0 - t) + (-5.291) * t
+            z_s = 1.294 * (1.0 - t) + 1.163 * t
+            y_r = y_s + 0.011 * (1.0 - 0.20 * t)
+            y_seat = y_s - 0.002
+            z_c = 1.322 * (1.0 - t) + 1.196 * t
+            z_seat = z_s - 0.0025
         else:
-            # Seamless flow across front passenger windshield base (Z ~ 1.185 m, safely Y <= -5.64 m in door zone!)
-            t = smoothstep(ro_top.x, -0.420, x)
-            y_r = (ro_top.y + 0.016) * (1 - t) + (-5.655) * t
-            z_c = 1.195 * (1 - t) + 1.185 * t
-            z_u = (ro_top.z + 0.010) * (1 - t) + 1.142 * t
+            # Smooth transition from RO_TOP outer corner into passenger windshield brow (safely Y <= -5.64 m!)
+            t = smoothstep(ro_top.x, -0.380, x)
+            y_r = (-5.282) * (1.0 - t) + (-5.655) * t
+            y_seat = (-5.293) * (1.0 - t) + (-5.675) * t
+            z_c = 1.196 * (1.0 - t) + 1.185 * t
+            z_seat = 1.160 * (1.0 - t) + 1.142 * t
 
         z_f = 1.205 if x > ro_top.x else 1.182
         y_f = ext.safe_front_y(x, z_f, margin=0.016)
         y_f = min(y_f, y_r - 0.16)
-        return y_f, y_r, z_f, z_c, z_u
+        return y_f, y_r, y_seat, z_f, z_c, z_seat
 
     rings = []
     vent_flags = []
     n_prof = 14
     crown_z_max = -1e9
     for x in xs_raw:
-        y_f, y_r, z_f, z_c, z_u = cowl_eval(x)
+        y_f, y_r, y_seat, z_f, z_c, z_seat = cowl_eval(x)
         if 0.54 <= x <= 0.99 and z_c > crown_z_max:
             crown_z_max = z_c
-        seam_dip = -0.0022 if x in seam_xs else 0.0
         has_vent = (-0.92 <= x <= 0.96)
         v_dip = -0.0085 if has_vent else 0.0
         dy = y_r - y_f
         prof = [
             (y_f,              z_f - 0.022, False),
             (y_f + 0.008,      z_f + 0.001, False),
-            (y_f + 0.045,      z_f + 0.005 + seam_dip, False),
+            (y_f + 0.045,      z_f + 0.005, False),
             (y_f + 0.062,      z_f + 0.004 + v_dip, True),
             (y_f + 0.108,      z_f + 0.006 + v_dip, True),
-            (y_f + 0.125,      z_f + 0.012 + seam_dip, False),
-            (y_f + dy * 0.58,  0.40 * z_f + 0.60 * z_c + seam_dip, False),
-            (y_r - 0.048,      z_c + seam_dip, False),
-            (y_r - 0.014,      z_c - 0.003 + seam_dip, False),
-            (y_r,              0.5 * (z_c + z_u) + 0.004, False),
-            (y_r - 0.012,      z_u + 0.001, False),
-            (y_r - 0.048,      z_u - 0.005, False),
-            (y_r - 0.120,      z_u - 0.032, False),
+            (y_f + 0.125,      z_f + 0.012, False),
+            (y_f + dy * 0.58,  0.40 * z_f + 0.60 * z_c, False),
+            (y_r - 0.036,      z_c, False),
+            (y_r - 0.009,      z_c - 0.004, False),
+            (y_r,              0.42 * z_c + 0.58 * z_seat, False),
+            (y_seat + 0.003,   z_seat + 0.002, False),   # tight 1.5 mm seat OVER back edge of silver rim!
+            (y_seat - 0.014,   z_seat - 0.008, False),   # drops cleanly behind bezel!
+            (y_seat - 0.055,   z_seat - 0.042, False),   # deep internal seal into panel backing!
             (y_f + 0.015,      z_f - 0.055, False),
         ]
         rings.append([Vector((x, py, pz)) for (py, pz, _) in prof])
@@ -934,6 +950,17 @@ def build_upper_cowl(bm: bmesh.types.BMesh, uv_layer, ext: ExteriorBoundary) -> 
         return M_SOFT
 
     add_loft(bm, uv_layer, rings, mat_idx=M_SOFT, cap_start=True, cap_end=True, face_mat_fn=cowl_mat, uv_scale=3.4)
+
+    # Dark internal miter gussets sealing behind CL_TOP (X=0.990) & CR_TOP (X=0.540) so ZERO sliver shows!
+    for mx in (0.990, 0.540):
+        g_c8 = [
+            Vector((mx - 0.022, -5.620, 1.005)), Vector((mx + 0.022, -5.620, 1.005)),
+            Vector((mx + 0.022, -5.318, 1.005)), Vector((mx - 0.022, -5.318, 1.005)),
+            Vector((mx - 0.022, -5.620, 1.300)), Vector((mx + 0.022, -5.620, 1.300)),
+            Vector((mx + 0.022, -5.526, 1.300)), Vector((mx - 0.022, -5.526, 1.300)),
+        ]
+        add_beveled_box(bm, uv_layer, g_c8, 0.003, 1, M_SOFT, uv_scale=3.2)
+
     return crown_z_max
 
 
@@ -965,23 +992,32 @@ def build_footwell_pedestals_and_left_console(bm: bmesh.types.BMesh, uv_layer) -
     v_bot = -h_t  # -0.150 m uninterrupted straight parallel bottom edge!
 
     for xv in x_stations:
-        # Tuck top-rear (+0.026 along +v_t, -0.220 along -n_t) solidly behind Right Wing bottom rim -> ZERO gap!
+        # Floor-clamp rear bottom of terrace to exact bottom-front Z so it NEVER dips down into the white pedestal cheek!
+        p_bot_f = tpt_x(xv, v_bot, 0.0)
+        z_floor_ter = p_bot_f.z + 0.002
+        p_r_bot = tpt_x(xv, v_bot + 0.004, -0.195)
+        p_r_bot = Vector((p_r_bot.x, p_r_bot.y, max(p_r_bot.z, z_floor_ter)))
+        p_r_bot2 = tpt_x(xv, v_bot, -0.180)
+        p_r_bot2 = Vector((p_r_bot2.x, p_r_bot2.y, max(p_r_bot2.z, z_floor_ter)))
+
+        # Tuck top-rear (+0.026 along +v_t, -0.210 along -n_t) solidly behind Right Wing bottom rim -> ZERO gap!
         prof = [
-            tpt_x(xv, v_bot + 0.004, -0.210),
+            p_r_bot,
             tpt_x(xv,  0.026,        -0.210),
             tpt_x(xv,  0.026,        -0.026),
             tpt_x(xv,  0.004,        -0.005),
             tpt_x(xv, -0.004,         0.000),  # crisp top roll onto 100% flat front mounting face (n=0)
             tpt_x(xv, v_bot + 0.006,  0.000),  # bottom of flat front mounting face (n=0)
             tpt_x(xv, v_bot,         -0.004),
-            tpt_x(xv, v_bot,         -0.195),
+            p_r_bot2,
         ]
         ter_rings.append(prof)
 
         # Crisp 18 mm light-gray lower trim lip along ENTIRE uninterrupted bottom edge of terrace!
+        # Keep rear depth compact (-0.045 m) so it never dips down into the horizontal pedestal top!
         lprof = [
-            tpt_x(xv, v_bot - 0.018, -0.190),
-            tpt_x(xv, v_bot + 0.003, -0.190),
+            tpt_x(xv, v_bot - 0.018, -0.045),
+            tpt_x(xv, v_bot + 0.003, -0.045),
             tpt_x(xv, v_bot + 0.003,  0.003),
             tpt_x(xv, v_bot - 0.003,  0.006),
             tpt_x(xv, v_bot - 0.015,  0.006),
@@ -993,40 +1029,67 @@ def build_footwell_pedestals_and_left_console(bm: bmesh.types.BMesh, uv_layer) -
     add_loft(bm, uv_layer, lip_rings, mat_idx=M_WALL, cap_start=True, cap_end=True, uv_scale=2.2)
 
     # === 2. SOLID LIGHT-GRAY LOWER RIGHT PEDESTAL (Strictly X in [+0.158, +0.398 m], 0.0mm Flush Join!) ===
-    # Sample exact bottom-front terrace trim coordinates so the white pedestal cradles the terrace seamlessly!
-    p_398 = tpt_x(0.398, v_bot - 0.014, -0.004)
-    p_260 = tpt_x(0.260, v_bot - 0.014, -0.004)
-    p_158 = tpt_x(0.158, v_bot - 0.014, -0.004)
+    # Sample exact bottom-front terrace trim coordinates so the white pedestal sits CO-PLANAR and flush
+    # with the terrace outer cheek & light-gray lip (ZERO corner notch, ZERO overhang, ZERO gap!)
+    p_398 = tpt_x(0.398, v_bot - 0.014, 0.002)
+    p_260 = tpt_x(0.260, v_bot - 0.014, 0.002)
+    p_158 = tpt_x(0.158, v_bot - 0.014, 0.002)
 
-    # 2A. Driver-platform half (X in [0.258, 0.397], sits dead-flat on Z = +0.540 m, zero coplanar Z-fight w/ terrace!)
+    # 2A. Driver-platform half (X in [0.258, 0.397], sits dead-flat on Z = +0.540 m, zero Z-fight w/ terrace!)
     ped_plat_c8 = [
-        Vector((0.258, -5.680, DRIVER_FLOOR_Z)), Vector((0.397, -5.680, DRIVER_FLOOR_Z)),
-        Vector((0.397, p_398.y - 0.006, DRIVER_FLOOR_Z)), Vector((0.258, p_260.y - 0.006, DRIVER_FLOOR_Z)),
-        Vector((0.258, -5.680, p_260.z + 0.002)),         Vector((0.397, -5.680, p_398.z + 0.002)),
-        Vector((0.397, p_398.y - 0.002, p_398.z + 0.002)), Vector((0.258, p_260.y - 0.002, p_260.z + 0.002)),
+        Vector((0.258, -5.780, DRIVER_FLOOR_Z)), Vector((0.397, -5.780, DRIVER_FLOOR_Z)),
+        Vector((0.397, p_398.y, DRIVER_FLOOR_Z)), Vector((0.258, p_260.y, DRIVER_FLOOR_Z)),
+        Vector((0.258, -5.780, p_260.z + 0.003)), Vector((0.397, -5.780, p_398.z + 0.003)),
+        Vector((0.397, p_398.y, p_398.z + 0.003)), Vector((0.258, p_260.y, p_260.z + 0.003)),
     ]
-    add_beveled_box(bm, uv_layer, ped_plat_c8, 0.008, 2, M_WALL, uv_scale=2.2)
+    add_beveled_box(bm, uv_layer, ped_plat_c8, 0.006, 2, M_WALL, uv_scale=2.2)
 
-    # 2B. Outer aisle-facing pedestal cheek (X in [+0.158, +0.264], drops cleanly to low-entry floor Z=0.346 m
-    # with smooth rounded outer aisle corner since driver half-door is GONE!)
+    # 2B. Outer aisle-facing pedestal cheek (X in [+0.158, +0.264], co-planar with terrace outer edge X=+0.158
+    # and front lip p_158.y, crisp 5 mm bevel -> ZERO corner overhang/notch/Z-fighting!)
     ped_aisle_c8 = [
-        Vector((0.158, -5.680, ENTRY_FLOOR_Z)),  Vector((0.264, -5.680, ENTRY_FLOOR_Z)),
-        Vector((0.264, p_260.y - 0.006, ENTRY_FLOOR_Z)), Vector((0.158, p_158.y - 0.008, ENTRY_FLOOR_Z)),
-        Vector((0.158, -5.680, p_158.z + 0.010)), Vector((0.264, -5.680, p_260.z + 0.012)),
-        Vector((0.264, p_260.y, p_260.z + 0.012)), Vector((0.158, p_158.y, p_158.z + 0.010)),
+        Vector((0.158, -5.780, ENTRY_FLOOR_Z)),   Vector((0.264, -5.780, ENTRY_FLOOR_Z)),
+        Vector((0.264, p_260.y, ENTRY_FLOOR_Z)),  Vector((0.158, p_158.y, ENTRY_FLOOR_Z)),
+        Vector((0.158, -5.780, p_158.z + 0.002)), Vector((0.264, -5.780, p_260.z + 0.002)),
+        Vector((0.264, p_260.y, p_260.z + 0.002)), Vector((0.158, p_158.y, p_158.z + 0.002)),
     ]
-    add_beveled_box(bm, uv_layer, ped_aisle_c8, 0.018, 4, M_WALL, uv_scale=2.2)
+    add_beveled_box(bm, uv_layer, ped_aisle_c8, 0.005, 2, M_WALL, uv_scale=2.2)
 
-    # 2C. Clean dark outer-right housing cheek tucked strictly inside Right Wing & pedestal (ZERO poke-out!)
+    # 2C. WATERTIGHT REAR CHEEK TRANSITION SHROUD BEHIND RIGHT WING <-> PASSENGER BULKHEAD!
+    # Every vertex strictly clamped >= 20 mm behind Right Wing plane (ZERO faceplate poke-through!)
+    # and seated cleanly atop ped_aisle_c8 (ZERO coplanar dark/white overlap!)
     rw = get_right_wing_frame()
-    ro_top = rw["ro_top"]
-    r_cheek_c8 = [
-        Vector((0.168, -5.680, p_158.z - 0.005)), Vector((0.270, -5.680, p_260.z - 0.005)),
-        Vector((0.270, -5.360, p_260.z - 0.005)), Vector((0.168, -5.310, p_158.z - 0.005)),
-        Vector((0.168, -5.680, ro_top.z - 0.012)), Vector((0.270, -5.680, ro_top.z + 0.022)),
-        Vector((0.270, -5.440, ro_top.z + 0.022)), Vector((0.168, -5.390, ro_top.z - 0.012)),
-    ]
-    add_beveled_box(bm, uv_layer, r_cheek_c8, 0.012, 2, M_SOFT, uv_scale=3.2)
+    ro_top, ro_bot = rw["ro_top"], rw["ro_bot"]
+    n_r = rw["n_right"]
+
+    shroud_xs = [0.159, 0.195, 0.265, 0.340]
+    shroud_rings = []
+    for xv in shroud_xs:
+        t_x = (xv - 0.159) / (0.340 - 0.159)
+        y_top_rear = (ro_top.y - 0.022) * (1.0 - t_x) + (-5.440) * t_x
+        z_top_rear = (ro_top.z + 0.020) * (1.0 - t_x) + (ro_top.z + 0.078) * t_x
+        y_mid_rear = (ro_bot.y - 0.026) * (1.0 - t_x) + (-5.235) * t_x
+        z_mid_rear = (ro_bot.z - 0.008) * (1.0 - t_x) + (ro_bot.z + 0.056) * t_x
+        p_tb = tpt_x(xv, v_bot + 0.004, -0.010)
+        z_bot_s = p_158.z * (1.0 - t_x) + p_398.z * t_x  # sits flush ON TOP of pedestal top plane!
+        y_bot_s = p_tb.y - 0.012
+        y_fwd = -5.815
+        raw_pts = [
+            Vector((xv, y_fwd,      z_bot_s)),
+            Vector((xv, y_fwd,      min(1.168, z_top_rear - 0.004))),
+            Vector((xv, y_top_rear, z_top_rear)),
+            Vector((xv, y_mid_rear, z_mid_rear)),
+            Vector((xv, y_bot_s,    z_bot_s + 0.025)),
+            Vector((xv, y_bot_s,    z_bot_s)),
+        ]
+        # Hard safety clamp: push any vertex back >= 22 mm behind the Right Wing glossy faceplate!
+        safe_pts = []
+        for p in raw_pts:
+            nd = (p - CR_BOT).dot(n_r)
+            if nd > -0.022:
+                p = p - n_r * (nd + 0.022)
+            safe_pts.append(p)
+        shroud_rings.append(safe_pts)
+    add_loft(bm, uv_layer, shroud_rings, mat_idx=M_SOFT, cap_start=True, cap_end=True, uv_scale=3.2)
 
     # === 3. RAISED LOWER-LEFT SHELF & RAISED LEFT-SIDE DRIVER CONSOLE (Deck Z = +0.985 m!) ===
     l_edge = Vector((LO_BOT.x - CL_BOT.x, LO_BOT.y - CL_BOT.y, 0.0)).normalized()
