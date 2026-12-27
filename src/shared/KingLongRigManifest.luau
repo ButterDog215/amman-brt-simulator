@@ -20,7 +20,7 @@ export type ModuleSpec = {
 	FbxFileName: string,
 	TargetFolder: TargetFolderName,
 	ExpectedMeshCount: number,
-	RecommendedImportScaleUnit: "Centimeter" | "Meter",
+	RecommendedImportScaleUnit: "Centimeter",
 }
 
 export type RigJointSpec = {
@@ -270,7 +270,7 @@ local KingLongRigManifest = {
 
 	Modules = table.freeze({
 		table.freeze({ Key = "M1_Shell" :: ModuleKey, FbxFileName = "KingLong_XMQ6127AGW_M1_Shell.fbx", TargetFolder = "ExteriorShell" :: TargetFolderName, ExpectedMeshCount = 28, RecommendedImportScaleUnit = "Centimeter" :: "Centimeter" }),
-		table.freeze({ Key = "M1_Branding" :: ModuleKey, FbxFileName = "KingLong_XMQ6127AGW_M1_Branding.fbx", TargetFolder = "Branding" :: TargetFolderName, ExpectedMeshCount = 6, RecommendedImportScaleUnit = "Meter" :: "Meter" }),
+		table.freeze({ Key = "M1_Branding" :: ModuleKey, FbxFileName = "KingLong_XMQ6127AGW_M1_Branding.fbx", TargetFolder = "Branding" :: TargetFolderName, ExpectedMeshCount = 6, RecommendedImportScaleUnit = "Centimeter" :: "Centimeter" }),
 		table.freeze({ Key = "M2_Movables" :: ModuleKey, FbxFileName = "KingLong_XMQ6127AGW_M2_Movables.fbx", TargetFolder = "Movables" :: TargetFolderName, ExpectedMeshCount = 14, RecommendedImportScaleUnit = "Centimeter" :: "Centimeter" }),
 		table.freeze({ Key = "M3_Interior" :: ModuleKey, FbxFileName = "KingLong_XMQ6127AGW_M3_Interior.fbx", TargetFolder = "Interior" :: TargetFolderName, ExpectedMeshCount = 18, RecommendedImportScaleUnit = "Centimeter" :: "Centimeter" }),
 		table.freeze({ Key = "M4_Cockpit" :: ModuleKey, FbxFileName = "KingLong_XMQ6127AGW_M4_Cockpit.fbx", TargetFolder = "Cockpit" :: TargetFolderName, ExpectedMeshCount = 66, RecommendedImportScaleUnit = "Centimeter" :: "Centimeter" }),

@@ -11,8 +11,7 @@
 	     File -> Import 3D with:
 	       - Import File as Single Mesh: OFF
 	       - Rig Type: None
-	       - Scale Unit: Centimeter (for M1_Shell, M2_Movables, M3_Interior, M4_Cockpit)
-	                     Meter      (for M1_Branding — verify preview ~42.8 studs long)
+	       - Scale Unit: Centimeter (for all 5 FBX files; script also auto-normalizes scale)
 	       - Anchored: ON
 	       - Insert Using Scene Position: ON
 	       - Invert Negative Faces: OFF

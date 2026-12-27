@@ -1,3 +1,3 @@
 # Checkpoint
-Completed: **M3.0 — Roblox Studio Import Preflight, M1 Chassis Contract Audit & 1-Click King Long Assembly / Motor6D Rigging Script** (`src/shared/KingLongRigManifest.luau`, `tools/roblox/assemble_kinglong_model.luau`, `assets/roblox/README.md`, `132` `MeshPart`s / `66` `Motor6D`s).
-Next: **M3.1 — King Long XMQ6127AGW Chassis & Movables Integration** (mounting `assets/roblox/KingLong_XMQ6127AGW.rbxm` onto M1 air-ride `ChassisRoot`, live wheels, 2-2-0 doors, wipers, lamps & walk-in cabin).
+Completed: **M2.4c — Strip Sunshade URL/Logo & Re-Export** (`MAT_Sunshade_Plain_Black` on `M3_Front_Bulkhead_Props`, purged `sunshade_kinglong.png` / `www.king-long.com`, `0` URL hits across all 5 FBX exports, unified `Centimeter` FBX scale across `M1_Branding.fbx` `596,652 B` & `M3_Interior.fbx` `686,748 B`).
+Next: **M3.1 — King Long XMQ6127AGW Chassis & Movables Integration** (importing the 5 clean FBX modules into Roblox Studio -> `assemble_kinglong_model.luau` -> `assets/roblox/KingLong_XMQ6127AGW.rbxm` mounted onto M1 air-ride `ChassisRoot`).
