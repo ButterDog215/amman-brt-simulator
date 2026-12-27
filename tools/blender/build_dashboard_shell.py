@@ -63,6 +63,27 @@ ROCKER_BANK2_U = 0.2750
 ROCKER_BAY_HALF_W = 0.0898  # safely inside 182.0 mm carrier (91.0 mm) & wider than 177.2 mm pockets (88.6 mm)
 ROCKER_BAY_HALF_H = 0.0218  # safely inside 46.8 mm carrier (23.4 mm) & taller than 40.4 mm pockets (20.2 mm)
 
+# Shared Left-Wing Switch Bank Layout in (u_left, v_left) relative to LO_BOT (M2.3i!)
+LEFT_TOP_V = 0.2360
+LEFT_TOP_U = 0.2420
+LEFT_TOP_BAY_HW = 0.0674    # inside 137.2 mm 6-slot carrier (68.6 mm) & wider than 132.4 mm pockets (66.2 mm)
+LEFT_MID_V = 0.1580
+LEFT_MID_U = 0.2070
+LEFT_MID_BAY_HW = 0.0786    # inside 159.6 mm 7-slot carrier (79.8 mm) & wider than 154.8 mm pockets (77.4 mm)
+LEFT_BAY_HH = 0.0218
+LEFT_RADIO_V = 0.0720
+LEFT_RADIO_U = 0.1680
+
+# Shared Left-Console Deck Cutout Anchors (Z = +0.985 m, M2.3i!)
+LCONS_CUP_XY = (1.120, -4.240)
+LCONS_CUP_R = 0.0365
+LCONS_SW_XY = (1.120, -4.800)   # 5-slot console carrier (X: 5*20.4+4*2.0=110 mm, Y: 38.4 mm pockets!)
+LCONS_SW_HX = 0.0562
+LCONS_SW_HY = 0.0200
+LCONS_EMG_XY = (1.120, -5.010)  # recessed square emergency button socket (44 x 34 mm)
+LCONS_EMG_HX = 0.0226
+LCONS_EMG_HY = 0.0176
+
 # Material slot indices on M4_Dashboard_Body
 M_SOFT = 0    # MAT_Dash_SoftTouch_Dark
 M_SILVER = 1  # MAT_Dash_Silver_Bezel_Rim
@@ -112,6 +133,38 @@ def get_right_wing_frame() -> dict[str, Vector]:
         "u_right": u_right,
         "v_right": v_right,
         "n_right": n_right,
+    }
+
+
+def get_left_wing_frame() -> dict[str, Vector]:
+    """Single source of truth for the exact planar Left Dashboard Wing frame (M2.3i).
+
+    Plane passes strictly through LO_BOT, CL_BOT, and CL_TOP, projecting LO_TOP cleanly
+    onto the exact plane so all 4 corners are mathematically coplanar.
+
+    Returns exact right-handed orthonormal frame:
+      origin  = LO_BOT
+      u_left  = normalize(CL_BOT - LO_BOT)  (left-to-right parallel to bottom silver rim!)
+      n_left  = outward plane normal pointing toward DriverPOV
+      v_left  = normalize(cross(n_left, u_left))  (perpendicular up the Left Wing face!)
+    """
+    u_left = (CL_BOT - LO_BOT).normalized()
+    e_in = CL_TOP - CL_BOT
+    n_left = u_left.cross(e_in).normalized()
+    mid_panel = 0.25 * (LO_BOT + CL_BOT + CL_TOP + LO_TOP)
+    if n_left.dot(DRIVER_EYE - mid_panel) < 0.0:
+        n_left = -n_left
+    v_left = n_left.cross(u_left).normalized()
+    lo_top = LO_TOP - n_left * (LO_TOP - LO_BOT).dot(n_left)
+    return {
+        "origin": LO_BOT.copy(),
+        "lo_bot": LO_BOT.copy(),
+        "cl_bot": CL_BOT.copy(),
+        "cl_top": CL_TOP.copy(),
+        "lo_top": lo_top,
+        "u_left": u_left,
+        "v_left": v_left,
+        "n_left": n_left,
     }
 
 
@@ -760,52 +813,109 @@ def build_3panel_fascia(bm: bmesh.types.BMesh, uv_layer) -> dict[str, float]:
     metrics["Right_Wing_Yaw_deg"] = math.degrees(math.atan2(abs(ro_top.y - CR_TOP.y), abs(ro_top.x - CR_TOP.x)))
     metrics["Right_Wing_Drop_mm"] = (CR_TOP.z - ro_top.z) * 1000.0
 
-    # === 3. RAISED LEFT WING (100% Bare Glossy Brushed Faceplate Inside Bright Silver Rim!) ===
-    v_l = (CL_TOP - CL_BOT).normalized()
-    out_l = LO_BOT - CL_BOT
-    u_l = (out_l - v_l * out_l.dot(v_l)).normalized()
-    n_l = u_l.cross(v_l).normalized()
-    if n_l.dot(DRIVER_EYE - 0.5 * (CL_BOT + LO_TOP)) < 0.0:
-        n_l = -n_l
-    h_brush_l = (-u_l).normalized()
+    # === 3. RAISED LEFT WING (Glossy Brushed Faceplate w/ 2 Watertight Recessed Switch-Bank Bays + Silver Rim!) ===
+    lw = get_left_wing_frame()
+    u_l, v_l, n_l = lw["u_left"], lw["v_left"], lw["n_left"]
+    l_orig = lw["origin"]
+    lo_top_p = lw["lo_top"]
 
     def l_to_uv(p: Vector) -> tuple[float, float]:
-        d = p - CL_BOT
+        d = p - l_orig
         return (d.dot(u_l), d.dot(v_l))
 
     def l_pt(u: float, v: float, n: float) -> Vector:
-        return CL_BOT + u_l * u + v_l * v + n_l * n
+        return l_orig + u_l * u + v_l * v + n_l * n
 
-    luv_ib, luv_it = l_to_uv(CL_BOT), l_to_uv(CL_TOP)
-    luv_ob, luv_ot = l_to_uv(LO_BOT), l_to_uv(LO_TOP)
-    lcu = 0.25 * (luv_ib[0] + luv_it[0] + luv_ob[0] + luv_ot[0])
-    lcv = 0.25 * (luv_ib[1] + luv_it[1] + luv_ob[1] + luv_ot[1])
+    luv_ob, luv_ib = l_to_uv(LO_BOT), l_to_uv(CL_BOT)
+    luv_it, luv_ot = l_to_uv(CL_TOP), l_to_uv(lo_top_p)
+    lcu = 0.25 * (luv_ob[0] + luv_ib[0] + luv_it[0] + luv_ot[0])
+    lcv = 0.25 * (luv_ob[1] + luv_ib[1] + luv_it[1] + luv_ot[1])
 
     lw_poly = rounded_quad_2d([
-        (luv_ib[0] + 0.003, luv_ib[1] + 0.003, 0.016),
-        (luv_ob[0] - 0.003, luv_ob[1] + 0.003, 0.022),
-        (luv_ot[0] - 0.003, luv_ot[1] - 0.003, 0.022),
-        (luv_it[0] + 0.003, luv_it[1] - 0.003, 0.016),
-    ], arc_steps=5, edge_div_len=0.055)
+        (luv_ob[0] + 0.003, luv_ob[1] + 0.003, 0.022),
+        (luv_ib[0] - 0.003, luv_ib[1] + 0.003, 0.016),
+        (luv_it[0] - 0.003, luv_it[1] - 0.003, 0.016),
+        (luv_ot[0] + 0.003, luv_ot[1] - 0.003, 0.022),
+    ], arc_steps=5, edge_div_len=0.050)
 
-    plate_specs = [
-        (0.95, -0.095, M_SOFT),
-        (1.00, -0.014, M_SOFT),
-        (0.99,  0.001, M_GLOSS),
-        (0.60,  0.0015, M_GLOSS),
-    ]
-    l_plate_rings = []
-    for sc, nd, _ in plate_specs:
-        ring = [l_pt(lcu + (pu - lcu) * sc, lcv + (pv - lcv) * sc, nd) for (pu, pv) in lw_poly]
-        ring.reverse()
-        l_plate_rings.append(ring)
-    lp_faces = add_loft(
-        bm, uv_layer, l_plate_rings, mat_idx=M_GLOSS, cap_start=True, cap_end=True,
-        sharp_rings={1, 2}, face_mat_fn=lambda i, j, f: plate_specs[i][2],
-        brush_h=h_brush_l, brush_v=v_l,
-    )
-    for f in lp_faces[-len(lw_poly) * 2 : -len(lw_poly)]:
-        f.material_index = M_SOFT
+    l_area2 = sum(lw_poly[i][0] * lw_poly[(i + 1) % len(lw_poly)][1] - lw_poly[(i + 1) % len(lw_poly)][0] * lw_poly[i][1]
+                  for i in range(len(lw_poly)))
+    if l_area2 < 0.0:
+        lw_poly.reverse()
+
+    # Two watertight 18 mm-deep recessed switch-bank bays behind Top (6-slot) & Middle (7-slot) Left Wing carriers!
+    lbays_2d = []
+    for lu_c, lv_c, lhw_b in ((LEFT_TOP_U, LEFT_TOP_V, LEFT_TOP_BAY_HW), (LEFT_MID_U, LEFT_MID_V, LEFT_MID_BAY_HW)):
+        u0, u1 = lu_c - lhw_b, lu_c + lhw_b
+        v0, v1 = lv_c - LEFT_BAY_HH, lv_c + LEFT_BAY_HH
+        lbays_2d.append([(u0, v0), (u0, v1), (u1, v1), (u1, v0)])  # CW holes
+
+    l_tris = geometry.tessellate_polygon([
+        [Vector((px, py)) for (px, py) in lw_poly],
+        [Vector((px, py)) for (px, py) in lbays_2d[0]],
+        [Vector((px, py)) for (px, py) in lbays_2d[1]],
+    ])
+
+    l_all_fv: list[bmesh.types.BMVert] = []
+    l_outer_fv: list[bmesh.types.BMVert] = []
+    l_hole_fv: list[list[bmesh.types.BMVert]] = [[], []]
+    for px, py in lw_poly:
+        v = bm.verts.new(l_pt(px, py, 0.0015))
+        l_outer_fv.append(v); l_all_fv.append(v)
+    for h_i, hole in enumerate(lbays_2d):
+        for px, py in hole:
+            v = bm.verts.new(l_pt(px, py, 0.0015))
+            l_hole_fv[h_i].append(v); l_all_fv.append(v)
+
+    for i0, i1, i2 in l_tris:
+        try:
+            f = bm.faces.new((l_all_fv[i0], l_all_fv[i1], l_all_fv[i2]))
+            f.normal_update()
+            if f.normal.dot(n_l) < 0.0:
+                f.normal_flip()
+            f.material_index = M_GLOSS
+            f.smooth = False
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (co.dot(u_l) * 2.2, co.dot(v_l) * 2.2)
+        except ValueError:
+            pass
+
+    for h_i, hole in enumerate(lbays_2d):
+        hf = l_hole_fv[h_i]
+        hb = [bm.verts.new(l_pt(px, py, -0.0165)) for (px, py) in hole]
+        for k in range(4):
+            kn = (k + 1) % 4
+            f = bm.faces.new((hf[k], hf[kn], hb[kn], hb[k]))
+            f.material_index = M_TUNNEL; f.smooth = False
+            for loop in f.loops:
+                loop[uv_layer].uv = (0.05, 0.05)
+        fb = bm.faces.new((hb[3], hb[2], hb[1], hb[0]))
+        fb.material_index = M_TUNNEL; fb.smooth = False
+        for loop in fb.loops:
+            loop[uv_layer].uv = (0.05, 0.05)
+
+    # Solid closed dark backing housing (keep rear strictly X <= 1.211 & below top brow!)
+    l_outer_mv = [bm.verts.new(Vector((min(1.211, l_pt(px, py, -0.014).x), l_pt(px, py, -0.014).y, l_pt(px, py, -0.014).z))) for (px, py) in lw_poly]
+    l_outer_bv = [bm.verts.new(Vector((min(1.211, l_pt(lcu + (px - lcu) * 0.92, lcv + (py - lcv) * 0.90, -0.082).x),
+                                       l_pt(lcu + (px - lcu) * 0.92, lcv + (py - lcv) * 0.90, -0.082).y,
+                                       min(1.258, l_pt(lcu + (px - lcu) * 0.92, lcv + (py - lcv) * 0.90, -0.082).z)))) for (px, py) in lw_poly]
+    n_lp = len(lw_poly)
+    for k in range(n_lp):
+        kn = (k + 1) % n_lp
+        for ra, rb in ((l_outer_fv, l_outer_mv), (l_outer_mv, l_outer_bv)):
+            f = bm.faces.new((ra[kn], ra[k], rb[k], rb[kn]))
+            f.material_index = M_SOFT; f.smooth = True
+            f.normal_update()
+            for loop in f.loops:
+                loop[uv_layer].uv = triplanar_uv(loop.vert.co, f.normal, 3.2)
+    lvc_r = bm.verts.new(Vector((min(1.211, l_pt(lcu, lcv, -0.082).x), l_pt(lcu, lcv, -0.082).y, min(1.255, l_pt(lcu, lcv, -0.082).z))))
+    for k in range(n_lp):
+        kn = (k + 1) % n_lp
+        f = bm.faces.new((l_outer_bv[kn], l_outer_bv[k], lvc_r))
+        f.material_index = M_SOFT; f.smooth = False
+        for loop in f.loops:
+            loop[uv_layer].uv = (0.5, 0.5)
 
     lhw = 0.008
     lrim_p = 0.013
@@ -821,7 +931,6 @@ def build_3panel_fascia(bm: bmesh.types.BMesh, uv_layer) -> dict[str, float]:
     ]
     l_rim_rings = []
     l_min_z = 1e9
-    n_lp = len(lw_poly)
     for i in range(n_lp):
         p_prev = Vector(lw_poly[(i - 1) % n_lp])
         p_curr = Vector(lw_poly[i])
@@ -836,9 +945,8 @@ def build_3panel_fascia(bm: bmesh.types.BMesh, uv_layer) -> dict[str, float]:
         for pt in ring:
             if pt.z < l_min_z:
                 l_min_z = pt.z
-        ring.reverse()
         l_rim_rings.append(ring)
-    add_loft(bm, uv_layer, l_rim_rings, mat_idx=M_SILVER, closed_u=True, brush_h=h_brush_l, brush_v=v_l)
+    add_loft(bm, uv_layer, l_rim_rings, mat_idx=M_SILVER, closed_u=True, brush_h=u_l, brush_v=v_l)
 
     metrics["Left_Wing_Width_mm"] = math.hypot(LO_BOT.x - CL_BOT.x, LO_BOT.y - CL_BOT.y) * 1000.0
     metrics["Left_Rim_MinZ_m"] = l_min_z
@@ -951,13 +1059,13 @@ def build_upper_cowl(bm: bmesh.types.BMesh, uv_layer, ext: ExteriorBoundary) -> 
 
     add_loft(bm, uv_layer, rings, mat_idx=M_SOFT, cap_start=True, cap_end=True, face_mat_fn=cowl_mat, uv_scale=3.4)
 
-    # Dark internal miter gussets sealing behind CL_TOP (X=0.990) & CR_TOP (X=0.540) so ZERO sliver shows!
+    # Fix 1C: Dark internal miter gussets recessed STRICTLY >= 14 mm BELOW curved upper brow skin (ZERO bumps!)
     for mx in (0.990, 0.540):
         g_c8 = [
-            Vector((mx - 0.022, -5.620, 1.005)), Vector((mx + 0.022, -5.620, 1.005)),
-            Vector((mx + 0.022, -5.318, 1.005)), Vector((mx - 0.022, -5.318, 1.005)),
-            Vector((mx - 0.022, -5.620, 1.300)), Vector((mx + 0.022, -5.620, 1.300)),
-            Vector((mx + 0.022, -5.526, 1.300)), Vector((mx - 0.022, -5.526, 1.300)),
+            Vector((mx - 0.020, -5.605, 1.005)), Vector((mx + 0.020, -5.605, 1.005)),
+            Vector((mx + 0.020, -5.318, 1.005)), Vector((mx - 0.020, -5.318, 1.005)),
+            Vector((mx - 0.020, -5.605, 1.242)), Vector((mx + 0.020, -5.605, 1.242)),
+            Vector((mx + 0.020, -5.528, 1.280)), Vector((mx - 0.020, -5.528, 1.280)),
         ]
         add_beveled_box(bm, uv_layer, g_c8, 0.003, 1, M_SOFT, uv_scale=3.2)
 
@@ -1091,66 +1199,150 @@ def build_footwell_pedestals_and_left_console(bm: bmesh.types.BMesh, uv_layer) -
         shroud_rings.append(safe_pts)
     add_loft(bm, uv_layer, shroud_rings, mat_idx=M_SOFT, cap_start=True, cap_end=True, uv_scale=3.2)
 
-    # === 3. RAISED LOWER-LEFT SHELF & RAISED LEFT-SIDE DRIVER CONSOLE (Deck Z = +0.985 m!) ===
-    l_edge = Vector((LO_BOT.x - CL_BOT.x, LO_BOT.y - CL_BOT.y, 0.0)).normalized()
-    l_nrm = Vector((-l_edge.y, l_edge.x, 0.0)).normalized()
-    if l_nrm.y < 0.0:
-        l_nrm = -l_nrm
-
-    def clamp_lx(p: Vector) -> Vector:
-        return Vector((min(1.211, p.x), p.y, p.z))
-
-    # Lower-left shelf sits strictly BELOW Left Wing rim (Z <= 1.000) and ABOVE 0.860 footwell ceiling (Z >= 0.870)!
-    ls_c8 = [
-        clamp_lx(Vector((CL_BOT.x, CL_BOT.y, 0.872)) - l_nrm * 0.075), clamp_lx(Vector((LO_BOT.x, LO_BOT.y, 0.872)) - l_nrm * 0.075),
-        clamp_lx(Vector((LO_BOT.x, LO_BOT.y, 0.872)) + l_nrm * 0.075), clamp_lx(Vector((CL_BOT.x, CL_BOT.y, 0.872)) + l_nrm * 0.075),
-        clamp_lx(Vector((CL_BOT.x, CL_BOT.y, 0.998)) - l_nrm * 0.075), clamp_lx(Vector((LO_BOT.x, LO_BOT.y, 0.998)) - l_nrm * 0.075),
-        clamp_lx(Vector((LO_BOT.x, LO_BOT.y, 0.994)) + l_nrm * 0.042), clamp_lx(Vector((CL_BOT.x, CL_BOT.y, 0.994)) + l_nrm * 0.042),
-    ]
-    add_beveled_box(bm, uv_layer, ls_c8, 0.008, 2, M_SOFT, uv_scale=3.4)
-
-    # Raised Left-Side Driver Console (X = +1.030..+1.212, Y = -5.12..-4.02, flat gunmetal deck Z = +0.985 m!)
-    # 21 cm below Z = 1.195 m driver window sill, >= 35 mm below LO_BOT (1.020 m) -> ZERO clipping!
-    ys_l = [-5.115, -5.040, -4.900, -4.650, -4.320, -4.020]
+    # === 3. FIX 1A & 1B: FLUSH LEFT-SIDE DRIVER CONSOLE (NO PROTRUDING LUMP!) + 3 RECESSED DECK CUTOUTS! ===
+    # Extend the flat horizontal gunmetal left armrest console deck (Z=+0.985 m, X=+1.030..+1.211 m) smoothly
+    # forward directly beneath the Left Wing (Y=-4.020 -> -5.320 m), with 3 watertight recessed cutouts
+    # (rear cup recess, 5-slot switch carrier bay, emergency button bay) and ZERO protruding lump!
     x_in, x_out = 1.030, 1.211
     z_deck = 0.985
+    y_front_cons, y_rear_cons = -5.320, -4.020
 
-    deck_rings = []
-    for y in ys_l:
-        prof = [
-            (x_out,        z_deck - 0.028),
-            (x_out,        z_deck),
-            (x_in + 0.015, z_deck),
-            (x_in + 0.004, z_deck - 0.003),
-            (x_in,         z_deck - 0.012),
-            (x_in,         z_deck - 0.022),
-            (x_in + 0.008, z_deck - 0.028),
-            (x_out - 0.010, z_deck - 0.028),
-        ]
-        deck_rings.append([Vector((px, y, pz)) for (px, pz) in prof])
-    add_loft(bm, uv_layer, deck_rings, mat_idx=M_LCONS, cap_start=True, cap_end=True)
+    # Build top deck slab (Z = 0.957 .. 0.985 m) using tessellate_polygon with 3 clean recessed holes!
+    deck_outer_2d = [
+        (x_in + 0.006, y_front_cons),
+        (x_out,        y_front_cons),
+        (x_out,        y_rear_cons),
+        (x_in + 0.006, y_rear_cons),
+    ]
+    # Hole 1: Rear cup holder circle (R = 36.5 mm at LCONS_CUP_XY, CW winding)
+    n_cup = 24
+    hole_cup_2d = [
+        (LCONS_CUP_XY[0] + LCONS_CUP_R * math.cos(-2.0 * math.pi * j / n_cup),
+         LCONS_CUP_XY[1] + LCONS_CUP_R * math.sin(-2.0 * math.pi * j / n_cup))
+        for j in range(n_cup)
+    ]
+    # Hole 2: 5-slot console switch carrier bay (CW winding)
+    hole_sw_2d = [
+        (LCONS_SW_XY[0] - LCONS_SW_HX, LCONS_SW_XY[1] - LCONS_SW_HY),
+        (LCONS_SW_XY[0] - LCONS_SW_HX, LCONS_SW_XY[1] + LCONS_SW_HY),
+        (LCONS_SW_XY[0] + LCONS_SW_HX, LCONS_SW_XY[1] + LCONS_SW_HY),
+        (LCONS_SW_XY[0] + LCONS_SW_HX, LCONS_SW_XY[1] - LCONS_SW_HY),
+    ]
+    # Hole 3: Emergency button recessed bay (CW winding)
+    hole_emg_2d = [
+        (LCONS_EMG_XY[0] - LCONS_EMG_HX, LCONS_EMG_XY[1] - LCONS_EMG_HY),
+        (LCONS_EMG_XY[0] - LCONS_EMG_HX, LCONS_EMG_XY[1] + LCONS_EMG_HY),
+        (LCONS_EMG_XY[0] + LCONS_EMG_HX, LCONS_EMG_XY[1] + LCONS_EMG_HY),
+        (LCONS_EMG_XY[0] + LCONS_EMG_HX, LCONS_EMG_XY[1] - LCONS_EMG_HY),
+    ]
 
-    # Solid dark vertical inner skirt at X = +1.030 m down to Z = 0.540 m!
+    d_tris = geometry.tessellate_polygon([
+        [Vector((px, py)) for (px, py) in deck_outer_2d],
+        [Vector((px, py)) for (px, py) in hole_cup_2d],
+        [Vector((px, py)) for (px, py) in hole_sw_2d],
+        [Vector((px, py)) for (px, py) in hole_emg_2d],
+    ])
+    d_pts_all = deck_outer_2d + hole_cup_2d + hole_sw_2d + hole_emg_2d
+    d_top_v = [bm.verts.new(Vector((px, py, z_deck))) for (px, py) in d_pts_all]
+    d_bot_v = [bm.verts.new(Vector((px, py, z_deck - 0.028))) for (px, py) in deck_outer_2d]
+
+    for i0, i1, i2 in d_tris:
+        try:
+            f = bm.faces.new((d_top_v[i0], d_top_v[i1], d_top_v[i2]))
+            f.normal_update()
+            if f.normal.z < 0.0:
+                f.normal_flip()
+            f.material_index = M_LCONS
+            f.smooth = False
+            for loop in f.loops:
+                loop[uv_layer].uv = triplanar_uv(loop.vert.co, f.normal, 3.2)
+        except ValueError:
+            pass
+
+    # Outer deck perimeter skirt + bottom cap (closed watertight deck!)
+    for k in range(4):
+        kn = (k + 1) % 4
+        f = bm.faces.new((d_bot_v[k], d_bot_v[kn], d_top_v[kn], d_top_v[k]))
+        f.material_index = M_LCONS; f.smooth = False
+        f.normal_update()
+        for loop in f.loops:
+            loop[uv_layer].uv = triplanar_uv(loop.vert.co, f.normal, 3.2)
+    fb_deck = bm.faces.new((d_bot_v[3], d_bot_v[2], d_bot_v[1], d_bot_v[0]))
+    fb_deck.material_index = M_LCONS; fb_deck.smooth = False
+    for loop in fb_deck.loops:
+        loop[uv_layer].uv = (0.5, 0.5)
+
+    # Extrude each of the 3 deck cutouts cleanly downward into dark matte recessed wells!
+    hole_offsets = [
+        (4, n_cup, z_deck - 0.052),              # cup holder 52 mm deep bay
+        (4 + n_cup, 4, z_deck - 0.020),          # 5-slot switch carrier 20 mm deep bay
+        (4 + n_cup + 4, 4, z_deck - 0.020),      # emergency button 20 mm deep bay
+    ]
+    for h_off, h_len, z_well in hole_offsets:
+        h_top = d_top_v[h_off : h_off + h_len]
+        h_bot = [bm.verts.new(Vector((v.co.x, v.co.y, z_well))) for v in h_top]
+        for k in range(h_len):
+            kn = (k + 1) % h_len
+            f = bm.faces.new((h_top[k], h_top[kn], h_bot[kn], h_bot[k]))
+            f.material_index = M_TUNNEL; f.smooth = (h_len > 8)
+            for loop in f.loops:
+                loop[uv_layer].uv = (0.05, 0.05)
+        vc_w = bm.verts.new(Vector((sum(v.co.x for v in h_bot) / h_len, sum(v.co.y for v in h_bot) / h_len, z_well)))
+        for k in range(h_len):
+            kn = (k + 1) % h_len
+            f = bm.faces.new((h_bot[kn], h_bot[k], vc_w))
+            f.material_index = M_TUNNEL; f.smooth = False
+            for loop in f.loops:
+                loop[uv_layer].uv = (0.05, 0.05)
+
+    # Smooth beveled inner lip along X = +1.030 m of left armrest deck (Y = -5.320 .. -4.020 m)
+    lip_l_c8 = [
+        Vector((x_in, -5.320, z_deck - 0.026)), Vector((x_in + 0.012, -5.320, z_deck - 0.026)),
+        Vector((x_in + 0.012, -4.020, z_deck - 0.026)), Vector((x_in, -4.020, z_deck - 0.026)),
+        Vector((x_in, -5.320, z_deck)),         Vector((x_in + 0.012, -5.320, z_deck)),
+        Vector((x_in + 0.012, -4.020, z_deck)), Vector((x_in, -4.020, z_deck)),
+    ]
+    add_beveled_box(bm, uv_layer, lip_l_c8, 0.005, 2, M_LCONS, uv_scale=3.2)
+
+    # Fix 1A: Sleek recessed dark vertical trim strip closing the 35 mm step (Z=0.985..1.020 m) strictly
+    # tucked BEHIND Left Wing bottom silver rim (LO_BOT -> CL_BOT, ZERO protruding lump, ZERO gap!)
+    l_step_edge = (CL_BOT - LO_BOT).normalized()
+    l_step_in = Vector((l_step_edge.y, -l_step_edge.x, 0.0)).normalized()
+    if l_step_in.y > 0.0:
+        l_step_in = -l_step_in  # points forward (-Y) tucked behind silver bezel!
+    p_sb0 = Vector((min(1.208, LO_BOT.x), LO_BOT.y, 0.982)) + l_step_in * 0.010
+    p_sb1 = Vector((CL_BOT.x, CL_BOT.y, 0.982)) + l_step_in * 0.010
+    step_c8 = [
+        p_sb0 + l_step_in * 0.055, p_sb1 + l_step_in * 0.055,
+        p_sb1,                     p_sb0,
+        p_sb0 + l_step_in * 0.055 + Vector((0, 0, 0.042)), p_sb1 + l_step_in * 0.055 + Vector((0, 0, 0.042)),
+        p_sb1 + Vector((0, 0, 0.042)),                     p_sb0 + Vector((0, 0, 0.042)),
+    ]
+    add_beveled_box(bm, uv_layer, step_c8, 0.003, 1, M_SOFT, uv_scale=3.4)
+
+    # Solid dark vertical inner skirt at X = +1.030 m down to Z = 0.540 m (Y = -5.320 .. -4.020 m!)
+    ys_l = [-5.320, -5.120, -4.900, -4.650, -4.320, -4.020]
     skirt_rings = []
     for y in ys_l:
-        prof = [(x_out, DRIVER_FLOOR_Z), (x_out, z_deck - 0.016), (x_in + 0.004, z_deck - 0.016), (x_in + 0.004, DRIVER_FLOOR_Z)]
+        prof = [(x_out, DRIVER_FLOOR_Z), (x_out, z_deck - 0.016), (x_in + 0.002, z_deck - 0.016), (x_in + 0.002, DRIVER_FLOOR_Z)]
         skirt_rings.append([Vector((px, y, pz)) for (px, pz) in prof])
     add_loft(bm, uv_layer, skirt_rings, mat_idx=M_SOFT, cap_start=True, cap_end=True, sharp_rings={0, len(ys_l) - 1})
 
-    # Left footwell side kick seal strictly at X >= +1.030 m
+    # Left footwell side kick seal strictly at X >= +1.032 m (forward of console to firewall!)
     kick_l = [
         Vector((1.032, -5.820, DRIVER_FLOOR_Z)), Vector((1.210, -5.820, DRIVER_FLOOR_Z)),
-        Vector((1.210, -5.110, DRIVER_FLOOR_Z)), Vector((1.032, -5.110, DRIVER_FLOOR_Z)),
-        Vector((1.032, -5.820, 0.998)),          Vector((1.210, -5.820, 0.998)),
-        Vector((1.210, -5.110, 0.985)),          Vector((1.032, -5.110, 0.985)),
+        Vector((1.210, -5.315, DRIVER_FLOOR_Z)), Vector((1.032, -5.315, DRIVER_FLOOR_Z)),
+        Vector((1.032, -5.820, 0.990)),          Vector((1.210, -5.820, 0.990)),
+        Vector((1.210, -5.315, 0.985)),          Vector((1.032, -5.315, 0.985)),
     ]
     add_beveled_box(bm, uv_layer, kick_l, 0.004, 1, M_SOFT, uv_scale=3.0)
 
-    # Clean light-gray upper wall strip Z = 0.985..1.195 m flush against outer cabin wall (X=+1.202..+1.214)!
+    # Fix 1B: Clean light-gray upper wall strip Z = 0.985..1.195 m terminating STRICTLY at Y = -5.125 m
+    # so ZERO light-gray geometry ever crosses into the Left Wing!
     wall_c8 = [
-        Vector((1.202, -5.110, 0.980)), Vector((1.214, -5.110, 0.980)),
+        Vector((1.202, -5.125, 0.980)), Vector((1.214, -5.125, 0.980)),
         Vector((1.214, -4.020, 0.980)), Vector((1.202, -4.020, 0.980)),
-        Vector((1.202, -5.110, 1.195)), Vector((1.214, -5.110, 1.195)),
+        Vector((1.202, -5.125, 1.195)), Vector((1.214, -5.125, 1.195)),
         Vector((1.214, -4.020, 1.195)), Vector((1.202, -4.020, 1.195)),
     ]
     add_beveled_box(bm, uv_layer, wall_c8, 0.003, 1, M_WALL, uv_scale=2.2)
@@ -1310,11 +1502,71 @@ def remove_driver_half_door(force_export: bool = False) -> bool:
     return bool(to_delete)
 
 
+def trim_left_window_sill(force_export: bool = False) -> bool:
+    """Fix 1B (idempotent): Trim M3_Cabin_Walls_And_Trim's +X light-gray driver window sill ledge
+    strictly rearward of Y = -5.125 m and recess front inner wall face >= +1.208 m so ZERO white strip
+    clips through the Left Dashboard Wing! Re-exports M3_Interior.fbx when modified."""
+    walls = bpy.data.objects.get("M3_Cabin_Walls_And_Trim")
+    if walls is None:
+        return False
+
+    mw = walls.matrix_world
+    mw_inv = mw.inverted()
+    changed = 0
+
+    for v in walls.data.vertices:
+        p = mw @ v.co
+        # Island 5: +X driver-side horizontal window sill ledge (X in [1.15, 1.22], Z in [1.16, 1.22], Y < -5.125)
+        if p.x > 1.150 and 1.160 <= p.z <= 1.220 and p.y < -5.125:
+            p.y = -5.125
+            v.co = mw_inv @ p
+            changed += 1
+        # Island 0: +X lower side wall inner face forward of Y = -5.125 (recess cleanly outward to X = +1.208)
+        elif 1.185 <= p.x < 1.208 and p.y < -5.125 and p.z >= 0.340 and p.z <= 1.205:
+            p.x = 1.208
+            v.co = mw_inv @ p
+            changed += 1
+
+    if changed > 0:
+        walls.data.update()
+        print(f"Fix 1B: Trimmed {changed} +X sill/wall verts in M3_Cabin_Walls_And_Trim cleanly behind Left Wing (Y >= -5.125 / X >= +1.208)!")
+
+    # Verify 0 vertices of M3_Cabin_Walls_And_Trim enter the Left Wing faceplate volume!
+    bad_clip = [
+        (round((mw @ v.co).x, 4), round((mw @ v.co).y, 4), round((mw @ v.co).z, 4))
+        for v in walls.data.vertices
+        if (1.120 <= (mw @ v.co).x <= 1.206) and (-5.600 <= (mw @ v.co).y < -5.130) and (1.000 <= (mw @ v.co).z <= 1.320)
+    ]
+    assert len(bad_clip) == 0, f"M3_Cabin_Walls_And_Trim still clips Left Wing: {bad_clip[:5]}"
+
+    if changed > 0 or force_export:
+        m3_col = bpy.data.collections.get("M3_Interior_Cabin")
+        assert m3_col is not None, "M3_Interior_Cabin collection missing!"
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in m3_col.objects:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = m3_col.objects[0]
+        bpy.ops.export_scene.fbx(
+            filepath=EXPORT_M3,
+            use_selection=True,
+            axis_forward="-Y",
+            axis_up="Z",
+            bake_space_transform=False,
+            path_mode="COPY",
+            embed_textures=True,
+            use_mesh_modifiers=True,
+            mesh_smooth_type="FACE",
+        )
+        print(f"Re-exported M3 FBX: {EXPORT_M3} ({os.path.getsize(EXPORT_M3):,} bytes)")
+    return changed > 0
+
+
 def build_dashboard_shell(force_export_m3: bool = False) -> tuple[bpy.types.Object, dict[str, float]]:
     col = bpy.data.collections.get("M4_Driver_Cockpit")
     assert col is not None, "M4_Driver_Cockpit missing!"
 
-    remove_driver_half_door(force_export=force_export_m3)
+    removed_hd = remove_driver_half_door(force_export=False)
+    trimmed_sill = trim_left_window_sill(force_export=(force_export_m3 or removed_hd))
 
     mats = create_dash_materials()
     ext = ExteriorBoundary()
