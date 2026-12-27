@@ -82,6 +82,24 @@ def generate_brushed_silver(rng: np.random.Generator) -> None:
     write_png(os.path.join(OUT_DIR, "dash_brushed_silver_bump.png"), np.clip(bump * 255.0, 0, 255).astype(np.uint8))
     print("  Wrote dash_brushed_silver_albedo.png & dash_brushed_silver_bump.png")
 
+    # Glossy dark-brushed titanium-slate laminate for recessed inner fascia panels (#5A626C base, #3F464F..#7A8390)
+    print("Generating seamless 1024x1024 glossy dark-brushed titanium-slate laminate...")
+    g_fine = periodic_aniso_blur(rng.standard_normal((SIZE, SIZE)).astype(np.float32), sigma_x=44.0, sigma_y=0.55)
+    g_med = periodic_aniso_blur(rng.standard_normal((SIZE, SIZE)).astype(np.float32), sigma_x=110.0, sigma_y=1.60)
+    g_sheen = periodic_aniso_blur(rng.standard_normal((SIZE, SIZE)).astype(np.float32), sigma_x=220.0, sigma_y=28.0)
+    g_fine /= float(np.std(g_fine) + 1e-8)
+    g_med /= float(np.std(g_med) + 1e-8)
+    g_sheen /= float(np.std(g_sheen) + 1e-8)
+
+    g_brush = 0.48 * g_fine + 0.34 * g_med + 0.18 * g_sheen
+    dark_base = np.array([90.0, 98.0, 108.0], dtype=np.float32)  # #5A626C rich titanium-slate
+    dark_albedo = dark_base[None, None, :] + (g_brush * 15.0)[..., None]
+    dark_bump = np.clip(0.50 + (0.65 * g_fine + 0.35 * g_med) * 0.08, 0.24, 0.76)
+
+    write_png(os.path.join(OUT_DIR, "dash_gloss_brushed_albedo.png"), np.clip(dark_albedo, 0, 255).astype(np.uint8))
+    write_png(os.path.join(OUT_DIR, "dash_gloss_brushed_bump.png"), np.clip(dark_bump * 255.0, 0, 255).astype(np.uint8))
+    print("  Wrote dash_gloss_brushed_albedo.png & dash_gloss_brushed_bump.png")
+
 
 def tileable_pebble_cellular(size: int, cells: int, rng: np.random.Generator) -> np.ndarray:
     """Fast periodic Worley/pebble leatherette heightfield in [0, 1]."""
