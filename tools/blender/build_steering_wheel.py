@@ -615,19 +615,20 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
     shield_pts = shield_contour_samples(n_seg)
 
     # Stations: (z, circle_radius, shield_blend, shield_scale_x, shield_scale_y, y_offset)
+    # Lower half (py <= 0.015) expands cleanly to seal 100% watertight behind chrome U-trim & lower cradle!
     hub_stations = [
         (-0.082, 0.036, 0.00, 1.00, 1.00,  0.000),  # inner column shaft recess floor
         (-0.092, 0.038, 0.00, 1.00, 1.00,  0.000),  # rear lip inner
         (-0.092, 0.048, 0.00, 1.00, 1.00,  0.000),  # rear column mating ring (R=48mm)
         (-0.078, 0.051, 0.00, 1.00, 1.00,  0.000),
         (-0.062, 0.056, 0.05, 0.90, 0.90, -0.001),
-        (-0.045, 0.062, 0.20, 0.92, 0.92, -0.002),
-        (-0.032, 0.068, 0.45, 0.96, 0.96, -0.003),
-        (-0.020, 0.075, 0.78, 1.01, 1.02, -0.003),
-        (-0.010, 0.080, 0.98, 1.03, 1.04, -0.003),  # sculpted rear hub bowl
-        ( 0.004, 0.081, 1.00, 1.035, 1.045, -0.002), # outer bowl shoulder backing chrome U-frame
-        ( 0.014, 0.080, 1.00, 1.025, 1.035, -0.002), # front rim lip flush with airbag gap
-        ( 0.013, 0.075, 1.00, 0.92, 0.92, -0.002),  # recessed inner backing ledge
+        (-0.045, 0.062, 0.22, 0.94, 0.94, -0.002),
+        (-0.032, 0.068, 0.50, 0.99, 0.99, -0.003),
+        (-0.020, 0.076, 0.82, 1.05, 1.06, -0.003),
+        (-0.010, 0.082, 1.00, 1.11, 1.12, -0.004),  # full rear hub bowl bridging into lower cradle!
+        ( 0.006, 0.083, 1.00, 1.13, 1.14, -0.004),  # solid outer collar backing chrome U-trim & cradle
+        ( 0.0145, 0.082, 1.00, 1.11, 1.12, -0.004), # watertight front shadow-well rim behind horn gap!
+        ( 0.0135, 0.072, 1.00, 0.86, 0.86, -0.002), # deep dark recessed inner horn-well floor
     ]
 
     hub_rings: list[list[Vector]] = []
@@ -635,13 +636,16 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
         ring = []
         for j in range(n_seg):
             px, py = shield_pts[j]
-            # Tuck hub bowl slightly tighter along top arch (py > 0.015) so airbag cushion silhouette is 100% clean
-            top_tuck = 0.965 if py > 0.015 else 1.0
+            # Keep top arch (py > 0.015) neatly tucked behind airbag cushion, while lower U-flanks
+            # extend solidly behind the chrome U-trim & lower polyurethane cradle (ZERO see-through gap!)
+            t_top = smoothstep(0.010, 0.028, py)
+            eff_sx = sx * (1.0 - t_top) + 0.985 * t_top
+            eff_sy = sy * (1.0 - t_top) + 0.985 * t_top
             ang = math.atan2(py + 0.010, px)
             cx = rad * math.cos(ang)
             cy = rad * math.sin(ang) + y_off
-            x = cx * (1.0 - blend) + (px * sx * top_tuck) * blend
-            y = cy * (1.0 - blend) + (py * sy * top_tuck) * blend
+            x = cx * (1.0 - blend) + (px * eff_sx) * blend
+            y = cy * (1.0 - blend) + (py * eff_sy) * blend
             ring.append(Vector((x, y, z)))
         hub_rings.append(ring)
 
@@ -815,14 +819,14 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
     # (which is ~13 mm outside chrome outer edge, reaching y = -0.103 m at bottom center!)
     # Front-outer rounded crown sits at z_seat + 0.0005 (~+0.0165 m) — strictly BELOW chrome front (+0.022 m)!
     cradle_xsec = [
-        (-0.0065, -0.0010),  # 0: recessed inner seat cleanly beneath chrome bezel
+        (-0.0165, -0.0025),  # 0: deep watertight inner floor tucking solidly beneath airbag skirt & chrome!
         ( 0.0025,  0.0002),  # 1: stepped outer chrome cradle shoulder
         ( 0.0072,  0.0006),  # 2: rounded 4mm front-outer polyurethane lip crown (z ~ +0.0165 m!)
         ( 0.0108, -0.0032),  # 3: outer perimeter outer-most bevel (reaches y ~ -0.103 m!)
         ( 0.0102, -0.0110),  # 4: outer flank curving rearward
         ( 0.0055, -0.0210),  # 5: rounded rear-outer shoulder
-        (-0.0035, -0.0275),  # 6: full rear polyurethane belly blending into hub/spokes
-        (-0.0095, -0.0180),  # 7: inner rear tuck inside hub/spokes
+        (-0.0055, -0.0275),  # 6: full rear polyurethane belly blending solidly into hub bowl/spokes
+        (-0.0165, -0.0185),  # 7: deep inner rear overlap sealing underside completely!
     ]
 
     n_cr = len(cradle_3d)
