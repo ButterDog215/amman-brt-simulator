@@ -733,13 +733,13 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
         leg_profile.append((nx, nz))
 
     # Path stations: (|x|, y, z_center, width_m, depth_m)
-    # Angles outward-downward at ~20 deg, flares smoothly into bottom rim at r ~ 0.211 m
+    # Angles outward-downward at ~20 deg; upper shoulders flare smoothly into the lower polyurethane cradle!
     leg_stations = [
-        (0.046, -0.064, -0.0040, 0.034, 0.026),
-        (0.050, -0.082, -0.0030, 0.033, 0.026),
-        (0.055, -0.104, -0.0018, 0.032, 0.025),
-        (0.061, -0.128, -0.0004, 0.032, 0.025),
-        (0.066, -0.150,  0.0010, 0.033, 0.025),
+        (0.044, -0.064, -0.0020, 0.042, 0.029),
+        (0.049, -0.084, -0.0005, 0.040, 0.029),  # seamless fillet merge into lower PU cradle!
+        (0.055, -0.104, -0.0008, 0.036, 0.027),
+        (0.061, -0.128, -0.0002, 0.033, 0.025),
+        (0.066, -0.150,  0.0010, 0.034, 0.025),
         (0.071, -0.170,  0.0026, 0.037, 0.026),
         (0.075, -0.186,  0.0044, 0.042, 0.027),
         (0.077, -0.197,  0.0060, 0.044, 0.025),  # organic wraparound collar at bottom rim
@@ -781,6 +781,85 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
             cap_end=True,
             uv_mode="boss_clean",
         )
+
+    # 4. Sculpted Lower Polyurethane Cradle Flange under & around Chrome U-Trim
+    # Follows continuous lower path from left 9 o'clock spoke wing -> left diagonal ->
+    # bottom U-crown (reaching y_w = -0.103 m, 13 mm beyond chrome outer edge!) ->
+    # right diagonal -> right 3 o'clock spoke wing. Cradles chrome without hiding front face!
+    cradle_corners = [
+        (-0.174, -0.0355, 0.008),
+        (-0.090, -0.0315, 0.015),
+        (-0.072, -0.0685, 0.018),
+        (-0.051, -0.0915, 0.022),
+        ( 0.051, -0.0915, 0.022),
+        ( 0.072, -0.0685, 0.018),
+        ( 0.090, -0.0315, 0.015),
+        ( 0.174, -0.0355, 0.008),
+    ]
+    cradle_2d = rounded_polyline(cradle_corners, closed=False, arc_steps=3, seg_div_len=0.024)
+
+    # Compute smooth centerline points & outward normal in XY (pointing downward/outward away from hub)
+    cradle_3d: list[Vector] = []
+    for x, y in cradle_2d:
+        ax = abs(x)
+        # Gentle downward arch across bottom U-crown so outer lip reaches y = -0.103 m
+        if y < -0.084 and ax < 0.052:
+            y = y - 0.0020 * (1.0 - (ax / 0.052) ** 2)
+        t_out = smoothstep(0.082, 0.175, ax)
+        z_seat = 0.0165 * (1.0 - t_out) + 0.0135 * t_out
+        cradle_3d.append(Vector((x, y, z_seat)))
+
+    # 8-vert sculpted rounded polyurethane cradle cross-section:
+    # (outward_offset_from_path, z_offset_from_z_seat)
+    # Inner seat (-0.006) tucks under chrome bezel; outer beveled lip extends +0.0105 beyond path
+    # (which is ~13 mm outside chrome outer edge, reaching y = -0.103 m at bottom center!)
+    # Front-outer rounded crown sits at z_seat + 0.0005 (~+0.0165 m) — strictly BELOW chrome front (+0.022 m)!
+    cradle_xsec = [
+        (-0.0065, -0.0010),  # 0: recessed inner seat cleanly beneath chrome bezel
+        ( 0.0025,  0.0002),  # 1: stepped outer chrome cradle shoulder
+        ( 0.0072,  0.0006),  # 2: rounded 4mm front-outer polyurethane lip crown (z ~ +0.0165 m!)
+        ( 0.0108, -0.0032),  # 3: outer perimeter outer-most bevel (reaches y ~ -0.103 m!)
+        ( 0.0102, -0.0110),  # 4: outer flank curving rearward
+        ( 0.0055, -0.0210),  # 5: rounded rear-outer shoulder
+        (-0.0035, -0.0275),  # 6: full rear polyurethane belly blending into hub/spokes
+        (-0.0095, -0.0180),  # 7: inner rear tuck inside hub/spokes
+    ]
+
+    n_cr = len(cradle_3d)
+    cradle_rings: list[list[Vector]] = []
+    for i in range(n_cr):
+        p_curr = cradle_3d[i]
+        if i == 0:
+            t_vec = cradle_3d[1] - cradle_3d[0]
+        elif i == n_cr - 1:
+            t_vec = cradle_3d[-1] - cradle_3d[-2]
+        else:
+            t_vec = cradle_3d[i + 1] - cradle_3d[i - 1]
+        t_xy = Vector((t_vec.x, t_vec.y, 0.0)).normalized()
+        # Path runs left (-X) to right (+X) along bottom -> right-hand normal (t.y, -t.x) points OUTWARD/DOWNWARD!
+        n_out = Vector((t_xy.y, -t_xy.x, 0.0)).normalized()
+
+        # Subtle width taper right at the very outer spoke wing tips (|x| > 0.155) to blend flush into spoke flanks
+        t_tip = smoothstep(0.155, 0.175, abs(p_curr.x))
+        w_sc = 1.0 - 0.45 * t_tip
+
+        ring = []
+        for ox, oz in cradle_xsec:
+            # Only scale outward lip at very tips so inner seat stays solid
+            eff_ox = ox * (w_sc if ox > 0.0 else 1.0)
+            ring.append(p_curr + n_out * eff_ox + Vector((0.0, 0.0, oz)))
+        cradle_rings.append(ring)
+
+    add_loft_tube(
+        bm,
+        uv_layer,
+        cradle_rings,
+        mat_idx=MAT_IDX_BOSS,
+        closed_u=False,
+        cap_start=True,
+        cap_end=True,
+        uv_mode="boss_clean",
+    )
 
 
 # ---------------------------------------------------------------------------
