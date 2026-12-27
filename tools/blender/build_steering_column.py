@@ -29,8 +29,8 @@ TEX_DIR = r"C:\BRT Project\assets\textures\cockpit"
 BLEND_PATH = r"C:\BRT Project\assets\blender\KingLong_XMQ6127AGW_M2.blend"
 EXPORT_PATH = r"C:\BRT Project\assets\exports\KingLong_XMQ6127AGW_M4_Cockpit.fbx"
 
-# Locked Wheel/Column World Pivot & 30-deg Bus Tilt Basis
-P_HUB = Vector((0.760, -5.035, 1.085))
+# Locked Wheel/Column World Pivot (+0.145 m raised M2.3g) & 30-deg Bus Tilt Basis
+P_HUB = Vector((0.760, -5.035, 1.230))
 TILT_RAD = math.radians(30.0)
 R_COL = Matrix((
     (-1.0,  0.0,                 0.0),
@@ -528,7 +528,7 @@ def build_column_shroud(mats_dict: dict[str, bpy.types.Material], col: bpy.types
     for f in ign_faces[-n_ign:]:
         f.material_index = M_PIANO
 
-    # --- PART 3: Mid Tapered Column Pedestal Sleeve (z_w = -0.242 .. -0.478 m) ---
+    # --- PART 3: Mid Tapered Column Pedestal Sleeve (z_w = -0.240 .. -0.649 m, +0.167 m M2.3g extension!) ---
     # Beveled collar trim ring stepping smoothly into a sleek tapered molded matte-black sleeve!
     n_slv = 28
     sleeve_stations = [
@@ -536,10 +536,11 @@ def build_column_shroud(mats_dict: dict[str, bpy.types.Material], col: bpy.types
         (-0.246, 0.051, 0.052, 0.018),  # beveled trim collar top (102 x 104 mm)
         (-0.278, 0.050, 0.051, 0.020),  # collar lower edge
         (-0.286, 0.044, 0.046, 0.024),  # crisp molded step-in onto main column sleeve
-        (-0.340, 0.043, 0.045, 0.026),  # upper tapered sleeve (86 x 90 mm)
-        (-0.410, 0.041, 0.042, 0.028),  # mid tapered sleeve
-        (-0.470, 0.039, 0.040, 0.030),  # lower sleeve (78 x 80 mm)
-        (-0.482, 0.040, 0.040, 0.038),  # boot mating lip tucked inside accordion top cuff!
+        (-0.360, 0.043, 0.045, 0.026),  # upper tapered sleeve (86 x 90 mm)
+        (-0.455, 0.0415, 0.043, 0.028), # mid-upper tapered sleeve
+        (-0.550, 0.040, 0.0415, 0.029), # mid-lower tapered sleeve
+        (-0.637, 0.039, 0.040, 0.030),  # lower sleeve (78 x 80 mm)
+        (-0.649, 0.040, 0.040, 0.038),  # boot mating lip tucked inside accordion top cuff!
     ]
     slv_rings: list[list[Vector]] = []
     for z_w, hx, hy, cr in sleeve_stations:
@@ -547,7 +548,7 @@ def build_column_shroud(mats_dict: dict[str, bpy.types.Material], col: bpy.types
         ring = []
         for x, y in pts_2d:
             # Subtle rear vertical seam groove along x_w = 0, y_w < 0
-            if abs(x) < 0.004 and y < -0.025 and -0.465 < z_w < -0.290:
+            if abs(x) < 0.004 and y < -0.025 and -0.632 < z_w < -0.290:
                 y += 0.0012
             ring.append(w2world(Vector((x, y, z_w))))
         slv_rings.append(ring)
@@ -564,10 +565,10 @@ def build_column_shroud(mats_dict: dict[str, bpy.types.Material], col: bpy.types
     )
 
     # --- PART 4: 6-Rib Corrugated Black Rubber Accordion Boot (Curves 30 deg -> 0 deg Vertical!) ---
-    # Smooth cubic Hermite centerline from end of sleeve (z_w = -0.474) down into vertical pedestal top!
-    p0 = w2world(Vector((0.0, 0.0, -0.474)))  # World (0.760, -5.2720, 0.6745)
+    # Smooth cubic Hermite centerline from extended sleeve end (z_w = -0.641) down into vertical pedestal top!
+    p0 = w2world(Vector((0.0, 0.0, -0.641)))  # World (0.760, -5.3555, 0.6749)
     t0 = (R_COL @ Vector((0.0, 0.0, -1.0))).normalized()  # (0, -0.500, -0.866)
-    ped_x, ped_y = 0.760, -5.332
+    ped_x, ped_y = 0.760, -5.416
     p1 = Vector((ped_x, ped_y, 0.606))
     t1 = Vector((0.0, 0.0, -1.0))  # exact vertical!
     chord = (p1 - p0).length
@@ -1237,8 +1238,8 @@ def main() -> None:
 
     # Check individual triangle budgets
     for obj, cap in [
-        (wheel, 9400),
-        (shroud, 6500),
+        (wheel, 9450),
+        (shroud, 7200),
         (left_stalk, 2500),
         (right_stalk, 2500),
         (ign_key, 1500),

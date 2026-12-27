@@ -389,12 +389,58 @@ def generate_zf_keypad(rng: np.random.Generator) -> None:
     print("  Wrote zf_keypad_face.png & zf_keypad_emit.png")
 
 
+def generate_aux_meter(rng: np.random.Generator) -> None:
+    """256x176: Compact lower-right auxiliary digital timer/meter (recessed pale-gray LCD '00:00' + tiny red LED dot)."""
+    w, h = 256, 176
+    base = np.array([22.0, 24.0, 27.0], dtype=np.float32)
+    img = np.broadcast_to(base, (h, w, 3)).copy()
+    img += rng.normal(0.0, 1.2, (h, w, 1)).astype(np.float32)
+    emit = np.zeros((h, w, 3), dtype=np.float32)
+
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    py = (h - 1) - yy  # +py UP!
+
+    # Recessed pale-gray LCD window (centered slightly upper-left)
+    lcd_bg = np.array([154.0, 164.0, 158.0], dtype=np.float32)
+    lcd_fg = np.array([24.0, 30.0, 28.0], dtype=np.float32)
+    d_lcd = sd_box(xx, py, 128.0, 102.0, 96.0, 44.0, 6.0)
+    m_lcd = 1.0 - smoothstep(0.0, 1.8, d_lcd)
+    d_rim = np.abs(d_lcd) - 2.5
+    m_rim = 1.0 - smoothstep(0.0, 1.5, d_rim)
+
+    img = img * (1.0 - m_lcd[..., None]) + lcd_bg * m_lcd[..., None]
+    img = img * (1.0 - 0.55 * m_rim[..., None]) + np.array([10.0, 11.0, 13.0]) * (0.55 * m_rim[..., None])
+    emit = np.maximum(emit, lcd_bg * 0.22 * m_lcd[..., None])
+
+    # Crisp dark digital "00:00" digits on pale-gray LCD
+    m_txt = draw_text_mask(xx, py, "00:00", 128.0, 102.0, 26.0, 46.0, 7.0, 3.0, aa=1.2) * m_lcd
+    img = img * (1.0 - 0.92 * m_txt[..., None]) + lcd_fg * (0.92 * m_txt[..., None])
+
+    # Tiny red status LED dot in lower-right bezel corner + 2 tiny micro-button ticks on left
+    red_led = np.array([245.0, 38.0, 32.0], dtype=np.float32)
+    dr = np.sqrt((xx - 208.0) ** 2 + (py - 30.0) ** 2)
+    m_dot = 1.0 - smoothstep(4.5, 6.8, dr)
+    img = img * (1.0 - m_dot[..., None]) + red_led * m_dot[..., None]
+    emit = np.maximum(emit, red_led * 0.95 * m_dot[..., None])
+
+    silver = np.array([175.0, 180.0, 188.0], dtype=np.float32)
+    for bx in (56.0, 96.0):
+        d_b = sd_box(xx, py, bx, 30.0, 12.0, 6.0, 2.5)
+        m_b = 1.0 - smoothstep(0.0, 1.4, d_b)
+        img = img * (1.0 - 0.35 * m_b[..., None]) + silver * (0.35 * m_b[..., None])
+
+    write_png(os.path.join(OUT_DIR, "right_panel_aux_meter.png"), np.clip(img, 0, 255).astype(np.uint8))
+    write_png(os.path.join(OUT_DIR, "right_panel_aux_meter_emit.png"), np.clip(emit, 0, 255).astype(np.uint8))
+    print("  Wrote right_panel_aux_meter.png & right_panel_aux_meter_emit.png")
+
+
 def main() -> None:
     rng = np.random.default_rng(20260415)
     generate_rockers_atlas(rng)
     generate_tachograph(rng)
     generate_zf_keypad(rng)
-    print("All right-panel & ZF keypad textures generated successfully.")
+    generate_aux_meter(rng)
+    print("All right-panel, ZF keypad & aux meter textures generated successfully.")
 
 
 if __name__ == "__main__":

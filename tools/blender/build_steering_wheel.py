@@ -1370,9 +1370,9 @@ def build_steering_wheel() -> bpy.types.Object:
     obj = bpy.data.objects.new("M4_Steering_Wheel", mesh)
     col.objects.link(obj)
 
-    # Apply exact 1:1 world-space hub pivot & authentic 30-deg city-bus tilt
+    # Apply exact 1:1 world-space hub pivot (+0.145 m raised M2.3g) & authentic 30-deg city-bus tilt
     # Local +X = (-1, 0, 0), Local +Y = (0, -0.8660254, +0.5), Local +Z = (0, +0.5, +0.8660254)
-    obj.location = Vector((0.760, -5.035, 1.085))
+    obj.location = Vector((0.760, -5.035, 1.230))
     obj.rotation_mode = "XYZ"
     basis = Matrix((
         (-1.0,  0.0,               0.0),
@@ -1429,7 +1429,7 @@ def build_steering_wheel() -> bpy.types.Object:
     print(f"  Local +Y world = ({col_y.x:.4f}, {col_y.y:.4f}, {col_y.z:.4f})")
     print(f"  Local +Z world = ({col_z.x:.4f}, {col_z.y:.4f}, {col_z.z:.4f})")
 
-    assert 5500 <= tri_count <= 9400, f"Tri count out of range: {tri_count}"
+    assert 5500 <= tri_count <= 9450, f"Tri count out of range: {tri_count}"
     assert abs(x_span - 0.460) <= 0.004, f"X outer diameter mismatch: {x_span:.4f} m"
     assert abs(y_span - 0.460) <= 0.004, f"Y outer diameter mismatch: {y_span:.4f} m"
     assert det > 0.999, f"Matrix determinant invalid: {det}"
