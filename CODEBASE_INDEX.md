@@ -39,6 +39,8 @@
 
 ## Tools (`tools/`)
 - `tools/blender/bus_dimensions.py` — Shared single-source-of-truth Python spec exporting all locked 1:1 King Long XMQ6127AGW dimensions (meters & studs), axle/track/dual-tire coordinates, 2-2-0 door bounds, cockpit/mirror/lamp/audio anchors, performance metadata, and Roblox-to-Blender axis mapping (`+X` Right, `+Y` Forward / `-Z` Roblox, `+Z` Up / `+Y` Roblox).
+- `tools/blender/gen_steering_wheel_textures.py` — NumPy procedural 1024×1024 PBR texture generator outputting 6 tileable/mapped wheel PNGs (`wheel_leather_perf_*`, `wheel_leather_smooth_*`, `wheel_boss_grain_*` with inner double-needle stitching and debossed horn icon) in `assets/textures/cockpit/`.
+- `tools/blender/build_steering_wheel.py` — Idempotent Blender hero builder reconstructing `M4_Steering_Wheel` (`460 mm` OD, `30°` bus tilt, local `+Z` spin axis, `8,780` tris, 5 PBR materials) inside `M4_Driver_Cockpit`, packing textures, and exporting `assets/exports/KingLong_XMQ6127AGW_M4_Cockpit.fbx`.
 - `tools/process_audio.py` — Repeatable Python + `ffmpeg` (+ `yt-dlp` / manual `tools/audio_raw/` fallback) audio mastering pipeline generating 11 Roblox-ready 44.1 kHz Mono `.ogg` (`libvorbis -q:a 5`) cues in `tools/audio_out/` (4 equal-power `-16 LUFS` seamless loops, 4 silence-trimmed `-14 LUFS` one-shots, 3 synthesized `-14 LUFS` chimes) plus 6-cyl diesel FFT base-RPM estimates in `tools/audio_out/audio_manifest.json`.
 
 ## World & Chunk Anchors (`data/`)
