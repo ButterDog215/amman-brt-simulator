@@ -245,7 +245,7 @@ def relocate_kentkart_tv():
 # ==============================================================================
 # STEP 5 — AUTHENTIC BILINGUAL AMMAN BRT INTERIOR STICKERS (M3_Interior_Decals)
 # ==============================================================================
-def _make_sticker_mat(mat_name, png_name):
+def _make_sticker_mat(mat_name, png_name, backface_cull=False):
     mat = bpy.data.materials.get(mat_name) or bpy.data.materials.new(mat_name)
     mat.use_nodes = True
     nt = mat.node_tree; nt.nodes.clear()
@@ -262,10 +262,28 @@ def _make_sticker_mat(mat_name, png_name):
     nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     mat.diffuse_color = (0.8, 0.8, 0.85, 1.0)
+    mat.use_backface_culling = backface_cull
     if hasattr(mat, "surface_render_method"):
         mat.surface_render_method = "BLENDED"
     if hasattr(mat, "blend_method"):
         mat.blend_method = "BLEND"
+    return mat
+
+
+def _make_white_backing_mat():
+    mat = bpy.data.materials.get("MAT_Sticker_White_Backing") or bpy.data.materials.new("MAT_Sticker_White_Backing")
+    mat.use_nodes = True
+    nt = mat.node_tree; nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.92, 0.93, 0.94, 1.0)
+    bsdf.inputs["Metallic"].default_value = 0.0
+    bsdf.inputs["Roughness"].default_value = 0.45
+    bsdf.inputs["Specular IOR Level"].default_value = 0.35
+    bsdf.inputs["Emission Strength"].default_value = 0.0
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    mat.diffuse_color = (0.92, 0.93, 0.94, 1.0)
+    mat.use_backface_culling = True
     return mat
 
 
@@ -292,18 +310,38 @@ def _ray_surface(obj_names, origin_pt, ray_dir, fallback_pt):
     return Vector(fallback_pt)
 
 
-def _add_decal_plaque(bm, uv_l, center, right_vec, up_vec, normal_vec, w, h, mat_idx, thick=0.0012):
-    """Add a closed manifold 1.2 mm decal plaque with exact 0..1 UVs on its front (+normal) face."""
+def _add_decal_plaque(bm, uv_l, center, right_vec, up_vec, normal_vec, w, h, mat_idx, thick=0.0012, back_mat_idx=None):
+    """Add a closed manifold decal plaque; when back_mat_idx is set (glass decals), outer/rim faces are opaque white."""
     u = Vector(right_vec).normalized()
     v = Vector(up_vec).normalized()
     n = Vector(normal_vec).normalized()
-    # Verify right-handed basis (u x v == n)
     if u.cross(v).dot(n) < 0:
         u = -u
     rot = Matrix(((u.x, v.x, n.x), (u.y, v.y, n.y), (u.z, v.z, n.z)))
-    # Offset half-thickness along +n so back face sits right at 'center' and never clips host surface
     c = Vector(center) + n * (thick * 0.5)
-    _add_box(bm, c, (w, h, thick), mat_idx, rot_mat=rot, uv_layer=uv_l, front_face_idx=1)
+    hx, hy, hz = w * 0.5, h * 0.5, thick * 0.5
+    local = [
+        Vector((-hx, -hy, -hz)), Vector((+hx, -hy, -hz)),
+        Vector((+hx, +hy, -hz)), Vector((-hx, +hy, -hz)),
+        Vector((-hx, -hy, +hz)), Vector((+hx, -hy, +hz)),
+        Vector((+hx, +hy, +hz)), Vector((-hx, +hy, +hz)),
+    ]
+    vs = [bm.verts.new(c + (rot @ p)) for p in local]
+    fidxs = [
+        (0, 3, 2, 1),  # 0: -Z (exterior-facing outer backing!)
+        (4, 5, 6, 7),  # 1: +Z (cabin-facing readable front!)
+        (0, 1, 5, 4),
+        (1, 2, 6, 5),
+        (2, 3, 7, 6),
+        (3, 0, 4, 7),
+    ]
+    fuvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    for fi_i, fi in enumerate(fidxs):
+        f = bm.faces.new([vs[i] for i in fi])
+        f.material_index = mat_idx if (fi_i == 1 or back_mat_idx is None) else back_mat_idx
+        f.smooth = False
+        for k, lp in enumerate(f.loops):
+            lp[uv_l].uv = fuvs[k] if fi_i == 1 else (0.02, 0.02)
 
 
 def build_interior_decals():
@@ -312,23 +350,25 @@ def build_interior_decals():
     _remove_obj(name)
 
     mats = [
-        _make_sticker_mat("MAT_Sticker_Wheelchair_Bay",   "sticker_wheelchair_bay.png"),    # 0
-        _make_sticker_mat("MAT_Sticker_Wheelchair_Floor", "sticker_wheelchair_floor.png"),  # 1
-        _make_sticker_mat("MAT_Sticker_Priority_Seat",    "sticker_priority_seat.png"),     # 2
-        _make_sticker_mat("MAT_Sticker_Emergency_Exit",   "sticker_emergency_exit.png"),    # 3
-        _make_sticker_mat("MAT_Sticker_Safety_Hammer",    "sticker_safety_hammer.png"),     # 4
-        _make_sticker_mat("MAT_Sticker_Cabin_Rules",      "sticker_cabin_rules.png"),       # 5
+        _make_sticker_mat("MAT_Sticker_Wheelchair_Bay",   "sticker_wheelchair_bay.png",   backface_cull=True),  # 0
+        _make_sticker_mat("MAT_Sticker_Wheelchair_Floor", "sticker_wheelchair_floor.png", backface_cull=False), # 1
+        _make_sticker_mat("MAT_Sticker_Priority_Seat",    "sticker_priority_seat.png",    backface_cull=False), # 2
+        _make_sticker_mat("MAT_Sticker_Emergency_Exit",   "sticker_emergency_exit.png",   backface_cull=True),  # 3
+        _make_sticker_mat("MAT_Sticker_Safety_Hammer",    "sticker_safety_hammer.png",    backface_cull=True),  # 4
+        _make_sticker_mat("MAT_Sticker_Cabin_Rules",      "sticker_cabin_rules.png",      backface_cull=False), # 5
+        _make_white_backing_mat(),                                                                              # 6
     ]
+    WHITE_BACK = 6
 
     bm = bmesh.new()
     uv_l = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Wheelchair & Stroller Space Wall Placards (100% unobstructed: bare wall Y=+0.68 & window above jump seats Y=-0.15!)
+    # 1. Wheelchair & Stroller Space Wall Placards (bare wall Y=+0.68 & white-backed window sticker Y=-0.15!)
     p_wc1 = _ray_surface(["M3_Cabin_Walls_And_Trim", "M1_Body_Shell_Base"], (0.5, +0.68, 0.96), (1, 0, 0), (1.202, +0.68, 0.96))
-    _add_decal_plaque(bm, uv_l, p_wc1, (0, -1, 0), (0, 0, 1), (-1, 0, 0), 0.26, 0.26, 0)
+    _add_decal_plaque(bm, uv_l, p_wc1, (0, -1, 0), (0, 0, 1), (-1, 0, 0), 0.26, 0.26, 0, thick=0.0012)
 
     p_wc2 = _ray_surface(["M1_Glass_Side"], (0.5, -0.15, 1.56), (1, 0, 0), (1.240, -0.15, 1.56))
-    _add_decal_plaque(bm, uv_l, p_wc2, (0, -1, 0), (0, 0, 1), (-1, 0, 0), 0.22, 0.22, 0)
+    _add_decal_plaque(bm, uv_l, p_wc2, (0, -1, 0), (0, 0, 1), (-1, 0, 0), 0.22, 0.22, 0, thick=0.0006, back_mat_idx=WHITE_BACK)
 
     # 2. Wheelchair Bay Floor Marking (flat on Z = 0.346 m floor, +2.5 mm proud, facing +Z)
     _add_decal_plaque(bm, uv_l, (0.74, -0.15, 0.3485), (0, -1, 0), (-1, 0, 0), (0, 0, 1), 0.52, 0.52, 1)
@@ -339,28 +379,21 @@ def build_interior_decals():
         right_v = (0, 1, 0) if sx < 0 else (0, -1, 0)
         _add_decal_plaque(bm, uv_l, p, right_v, (0, 0, 1), (-sx, 0, 0), 0.14, 0.14, 2)
 
-    # 4. Four Bilingual Emergency Exit Window Stickers on inner face of side windows beside hammers
+    # 4. Four Bilingual Emergency Exit Window Stickers (opaque plain white exterior vinyl backing, 0.6 mm thick!)
     for (sx, sy, sz) in [(-1, -2.35, 1.58), (+1, -2.35, 1.58), (-1, +0.85, 1.58), (+1, +0.85, 1.58)]:
         p = _ray_surface(["M1_Glass_Side"], (0.0, sy, sz), (sx, 0, 0), (sx * 1.240, sy, sz))
         right_v = (0, 1, 0) if sx < 0 else (0, -1, 0)
-        _add_decal_plaque(bm, uv_l, p, right_v, (0, 0, 1), (-sx, 0, 0), 0.28, 0.14, 3)
+        _add_decal_plaque(bm, uv_l, p, right_v, (0, 0, 1), (-sx, 0, 0), 0.28, 0.14, 3, thick=0.0006, back_mat_idx=WHITE_BACK)
 
-    # 5. Six Compact Blue Safety Hammer Decals right next to all 6 red hammers (Y = -2.60, +0.62, +3.40; Z = 2.04)
+    # 5. Six Compact Blue Safety Hammer Decals right next to all 6 red hammers (white exterior backing if glass!)
     for sx in (-1, +1):
         for hy in (-2.60, +0.62, +3.40):
             p = _ray_surface(["M3_Cabin_Walls_And_Trim", "M1_Side_Pillars_Curb", "M1_Side_Pillars_Driver", "M1_Glass_Side"], (0.0, hy, 2.02), (sx, 0, 0), (sx * 1.202, hy, 2.02))
             right_v = (0, 1, 0) if sx < 0 else (0, -1, 0)
-            _add_decal_plaque(bm, uv_l, p, right_v, (0, 0, 1), (-sx, 0, 0), 0.10, 0.055, 4)
+            _add_decal_plaque(bm, uv_l, p, right_v, (0, 0, 1), (-sx, 0, 0), 0.10, 0.055, 4, thick=0.0006, back_mat_idx=WHITE_BACK)
 
     # 6. Bilingual Cabin Rules Prohibitory Strip on solid M3_Driver_Partition directly below relocated TV!
-    # Partition +Y face sits at Y = -3.988 -> +2 mm proud = -3.986, facing +Y
     _add_decal_plaque(bm, uv_l, (0.680, -3.986, 1.620), (-1, 0, 0), (0, 0, 1), (0, 1, 0), 0.42, 0.155, 5)
-
-    # Compact second Cabin Rules placard on front-right bulkhead above doorway header / right side panel
-    p_br = _ray_surface(["M3_Cabin_Ceiling_And_Lighting", "M3_Cabin_Walls_And_Trim"], (-0.82, -5.00, 2.40), (0, -1, 0), (-0.82, -5.26, 2.40))
-    if p_br.y < -5.85:
-        p_br = Vector((-0.82, -5.58, 2.40))
-    _add_decal_plaque(bm, uv_l, (-0.82, -5.242, 2.380), (-1, 0, 0), (0, 0, 1), (0, 1, 0), 0.30, 0.112, 5)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     nm = sum(1 for e in bm.edges if not e.is_manifold)
@@ -376,7 +409,7 @@ def build_interior_decals():
     obj.location = (0.0, 0.0, 0.0)
     obj.rotation_euler = (0.0, 0.0, 0.0)
     tris = sum(len(p.vertices) - 2 for p in mesh.polygons)
-    print(f"  Built {name}: 19 bilingual decals, {tris} tris, non_manifold=0")
+    print(f"  Built {name}: 18 bilingual decals (all window stickers white-backed!), {tris} tris, non_manifold=0")
 
 
 # ==============================================================================

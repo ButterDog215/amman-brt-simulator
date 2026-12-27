@@ -311,9 +311,9 @@ def build_entrance_rails_and_2x_modesty(m_yellow, m_silver, m_foam, m_frost):
 
     # ------------------------------------------------------------------
     # STEP 4A: 2x Frosted Glass Modesty Panel + Clamped Yellow Rails
-    #          Front edge of front-right (-X) wheelhouse (Y = -3.840 m)
+    #          Front edge of front-right (-X) wheelhouse (Y = -3.878 m, strictly clear of FR wheel arch!)
     # ------------------------------------------------------------------
-    Y_MOD = -3.840
+    Y_MOD = -3.878
     # Top horizontal yellow rail (Z = +1.380 m, X = -1.205 .. -0.350)
     _add_tube_path(bm, [(-1.205, Y_MOD, 1.380), (-0.350, Y_MOD, 1.380)], 0.017, 12, idx_y, tag)
     _add_tube_path(bm, [(-1.212, Y_MOD, 1.380), (-1.194, Y_MOD, 1.380)], 0.032, 10, idx_y, tag)
