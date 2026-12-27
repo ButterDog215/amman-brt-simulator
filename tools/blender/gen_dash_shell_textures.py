@@ -74,8 +74,8 @@ def generate_brushed_silver(rng: np.random.Generator) -> None:
     # Subtle crisp brush mix (+/-10 luminance around #AEB4BC)
     brush = 0.50 * s_fine + 0.35 * s_med + 0.15 * s_broad
 
-    base_rgb = np.array([174.0, 180.0, 188.0], dtype=np.float32)  # #AEB4BC cool satin silver-gray
-    albedo = base_rgb[None, None, :] + (brush * 4.8)[..., None]
+    base_rgb = np.array([206.0, 213.0, 222.0], dtype=np.float32)  # #CED5DE crisp cool brushed satin silver
+    albedo = base_rgb[None, None, :] + (brush * 5.2)[..., None]
     bump = np.clip(0.50 + (0.65 * s_fine + 0.35 * s_med) * 0.085, 0.22, 0.78)
 
     write_png(os.path.join(OUT_DIR, "dash_brushed_silver_albedo.png"), np.clip(albedo, 0, 255).astype(np.uint8))
