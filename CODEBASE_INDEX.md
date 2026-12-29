@@ -1,6 +1,6 @@
 # Amman BRT Simulator — Codebase Index
 
-**Last Updated:** M2.4c — Strip Sunshade URL/Logo (`sunshade_kinglong.png`) & Re-Export Clean `M1_Branding.fbx` + `M3_Interior.fbx`
+**Last Updated:** M2.4d-1 — Steering Wheel Polish: Flared Spoke Junctions, Leather Transitions & White Inner X-Stitching
 
 ## Shared (`src/shared/`)
 - `Remotes.luau` — Centralized, strictly typed RemoteEvent/RemoteFunction registry (`InitServer`, `InitClient`, `GetEvent`, `GetFunction`, `GetAll`), `BusStateSnapshot`, and `PlayerSettingsData` (`seatY`, `seatZ`).
@@ -40,8 +40,8 @@
 
 ## Tools (`tools/`)
 - `tools/blender/bus_dimensions.py` — Shared single-source-of-truth Python spec exporting all locked 1:1 King Long XMQ6127AGW dimensions (meters & studs), axle/track/dual-tire coordinates, 2-2-0 door bounds, cockpit/mirror/lamp/audio anchors, performance metadata, and Roblox-to-Blender axis mapping (`+X` Right, `+Y` Forward / `-Z` Roblox, `+Z` Up / `+Y` Roblox).
-- `tools/blender/gen_steering_wheel_textures.py` — NumPy procedural 1024×1024 PBR texture generator outputting 6 tileable/mapped wheel PNGs (`wheel_leather_perf_*`, `wheel_leather_smooth_*`, `wheel_boss_grain_*` with inner double-needle stitching and debossed horn icon) in `assets/textures/cockpit/`.
-- `tools/blender/build_steering_wheel.py` — Idempotent Blender hero builder reconstructing `M4_Steering_Wheel` (`460 mm` OD, `30°` bus tilt, raised `Origin = (+0.7600, -5.0350, +1.2300)`, local `+Z` spin axis, lower polyurethane cradle around chrome U-trim, `9,292` tris, 5 PBR materials) inside `M4_Driver_Cockpit`, packing textures, and exporting `assets/exports/KingLong_XMQ6127AGW_M4_Cockpit.fbx`.
+- `tools/blender/gen_steering_wheel_textures.py` — NumPy procedural 1024×1024 PBR texture generator outputting 6 isotropic 3-band wheel PNGs (`wheel_leather_perf_*`, `wheel_leather_smooth_*`, `wheel_boss_grain_*`) with high-contrast off-white/light-silver inner-rim interlocking `X` cross-stitching, 4-zone skived radial leather wrap seams (`~10:30`, `~1:30`, `~4:30`, `~7:30`), spoke-boot termination seams, and debossed horn icon in `assets/textures/cockpit/`.
+- `tools/blender/build_steering_wheel.py` — Idempotent Blender hero builder reconstructing `M4_Steering_Wheel` (`460 mm` OD, `30°` bus tilt, raised `Origin = (+0.7600, -5.0350, +1.2300)`, local `+Z` spin axis, G1-tangent concave flared 5/7 & 3/9 spoke-to-rim fillets, sculpted lower-third leather-to-plastic transition steps, lower polyurethane cradle around chrome U-trim, `9,172` tris, `0` non-manifold edges, `0` URL strings, 5 PBR materials) inside `M4_Driver_Cockpit`, packing textures, and exporting `assets/exports/KingLong_XMQ6127AGW_M4_Cockpit.fbx`.
 - `tools/blender/gen_column_stalk_textures.py` — NumPy procedural OEM stalk pictogram texture generator outputting `stalk_left_signal_icons.png` (`512x512`), `stalk_right_retarder_icons.png` (`512x512`), and `stalk_retarder_endcap.png` (`256x256`) in `assets/textures/cockpit/`.
 - `tools/blender/build_steering_column.py` — Idempotent Blender hero builder creating `M4_Column_Shroud` (raised `+0.145 m` with lengthened lower sleeve & dead-flat `Z = +0.5400 m` floor collar), `M4_Stalk_Left_Signal`, `M4_Stalk_Right_Retarder`, and `M4_Ignition_Key` aligned to the `30°` wheel basis with automated animation-throw clearance verification, texture packing, and `M4_Cockpit.fbx` export.
 - `tools/blender/gen_dash_shell_textures.py` — NumPy procedural 1024×1024 bare-console PBR texture generator outputting `dash_brushed_silver_*`, `dash_gloss_brushed_*` (titanium-slate laminate), and `dash_softtouch_grain_bump.png` in `assets/textures/cockpit/`.

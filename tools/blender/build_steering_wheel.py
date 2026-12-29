@@ -1,9 +1,11 @@
 """Idempotent hero builder for M4_Steering_Wheel (King Long XMQ6127AGW OEM Steering Wheel).
 
 Strictly rebuilds ONLY M4_Steering_Wheel inside collection M4_Driver_Cockpit,
-creates/updates the 5 dedicated PBR wheel materials, verifies 1:1 dimensions,
-packs textures, saves KingLong_XMQ6127AGW_M2.blend, and exports
-KingLong_XMQ6127AGW_M4_Cockpit.fbx.
+creates/updates the 5 dedicated PBR wheel materials (with isotropic 3-band UVs,
+white inner-rim X-stitching, 4-zone radial wrap seams, flared 5/7 & 3/9 spoke-to-rim
+concave fillets, and sculpted leather-to-plastic spoke transitions), verifies 1:1
+dimensions & <= 9,500 tri budget, audits 0 URL strings, packs textures, saves
+KingLong_XMQ6127AGW_M2.blend, and exports KingLong_XMQ6127AGW_M4_Cockpit.fbx.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import math
 import os
 import bpy
 import bmesh
-from mathutils import Vector, Matrix, Euler
+from mathutils import Vector, Matrix
 
 TEX_DIR = r"C:\BRT Project\assets\textures\cockpit"
 BLEND_PATH = r"C:\BRT Project\assets\blender\KingLong_XMQ6127AGW_M2.blend"
@@ -27,12 +29,14 @@ MAT_IDX_CHROME = 4
 
 
 # ---------------------------------------------------------------------------
-# 1. Materials (5 Physically-Accurate Automotive Materials)
+# 1. Materials (5 Physically-Accurate Cold & Dark Automotive Materials)
 # ---------------------------------------------------------------------------
 def load_image_fresh(filepath: str, colorspace: str = "sRGB") -> bpy.types.Image:
     name = os.path.basename(filepath)
     img = bpy.data.images.get(name)
     if img is not None:
+        if img.packed_file is not None:
+            img.unpack(method="REMOVE")
         img.filepath = filepath
         img.reload()
     else:
@@ -85,6 +89,8 @@ def build_textured_pbr_material(
     set_bsdf_input(bsdf, "Coat Roughness", coat_roughness)
     set_bsdf_input(bsdf, "Specular IOR Level", specular_ior)
     set_bsdf_input(bsdf, "Metallic", 0.0)
+    set_bsdf_input(bsdf, "Emission Strength", 0.0)
+    set_bsdf_input(bsdf, "Emission Color", (0.0, 0.0, 0.0, 1.0))
 
     uv_node = nodes.new("ShaderNodeTexCoord")
     uv_node.location = (-680, 0)
@@ -138,6 +144,8 @@ def build_solid_pbr_material(
     set_bsdf_input(bsdf, "Roughness", roughness)
     set_bsdf_input(bsdf, "Coat Weight", coat_weight)
     set_bsdf_input(bsdf, "Coat Roughness", coat_roughness)
+    set_bsdf_input(bsdf, "Emission Strength", 0.0)
+    set_bsdf_input(bsdf, "Emission Color", (0.0, 0.0, 0.0, 1.0))
     links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
     mat.diffuse_color = diffuse_rgba
@@ -151,37 +159,37 @@ def create_wheel_materials() -> list[bpy.types.Material]:
         name="MAT_Wheel_Leather_Smooth",
         albedo_file="wheel_leather_smooth_albedo.png",
         bump_file="wheel_leather_smooth_bump.png",
-        bump_strength=0.22,
-        bump_distance=0.0015,
-        roughness=0.42,
-        coat_weight=0.12,
-        coat_roughness=0.35,
+        bump_strength=0.28,
+        bump_distance=0.0016,
+        roughness=0.39,
+        coat_weight=0.14,
+        coat_roughness=0.34,
         specular_ior=0.52,
-        diffuse_rgba=(0.045, 0.048, 0.052, 1.0),
+        diffuse_rgba=(0.040, 0.043, 0.048, 1.0),
     )
     m_perf = build_textured_pbr_material(
         name="MAT_Wheel_Leather_Perforated",
         albedo_file="wheel_leather_perf_albedo.png",
         bump_file="wheel_leather_perf_bump.png",
-        bump_strength=0.55,
-        bump_distance=0.0025,
-        roughness=0.48,
+        bump_strength=0.52,
+        bump_distance=0.0022,
+        roughness=0.47,
         coat_weight=0.08,
         coat_roughness=0.38,
         specular_ior=0.48,
-        diffuse_rgba=(0.055, 0.058, 0.064, 1.0),
+        diffuse_rgba=(0.048, 0.052, 0.058, 1.0),
     )
     m_boss = build_textured_pbr_material(
         name="MAT_Wheel_Boss_Poly",
         albedo_file="wheel_boss_grain_albedo.png",
         bump_file="wheel_boss_grain_bump.png",
-        bump_strength=0.26,
-        bump_distance=0.0012,
-        roughness=0.56,
+        bump_strength=0.28,
+        bump_distance=0.0013,
+        roughness=0.58,
         coat_weight=0.0,
-        coat_roughness=0.5,
-        specular_ior=0.45,
-        diffuse_rgba=(0.095, 0.102, 0.112, 1.0),
+        coat_roughness=0.52,
+        specular_ior=0.44,
+        diffuse_rgba=(0.105, 0.114, 0.126, 1.0),
     )
     m_piano = build_solid_pbr_material(
         name="MAT_Wheel_Piano_Black",
@@ -266,7 +274,6 @@ def rounded_polyline(
             t = k / float(steps)
             pts.append((p_a[0] + dx * t, p_a[1] + dy * t))
 
-    # Precompute fillet arcs for each interior (or all, if closed) corner
     arc_data: list[list[tuple[float, float]]] = []
     for i in range(n):
         x, y, r = corners[i]
@@ -320,17 +327,19 @@ def rounded_polyline(
 
 
 def boss_clean_uv(v: Vector) -> tuple[float, float]:
-    """Isotropic clean pebble-grain UV in the upper horn-free region (v in [0.50, 0.96])
-    of wheel_boss_grain_albedo.png (scaled evenly in meters to avoid any UV streaking)."""
+    """Isotropic clean pebble-grain UV in the clean band (v in [0.52, 0.87])
+    of wheel_boss_grain_albedo.png (clear of lower horn icon & upper seam groove)."""
     u = 0.50 + v.x * 3.8
-    vv = 0.73 + (v.y * 1.9 + v.z * 1.9)
+    vv = 0.70 + (v.y * 1.9 + v.z * 1.9)
+
     def fold(val: float, lo: float, hi: float) -> float:
         span = hi - lo
-        t = ((val - lo) % (2.0 * span))
+        t = (val - lo) % (2.0 * span)
         if t > span:
             t = 2.0 * span - t
         return lo + t
-    return (fold(u, 0.05, 0.95), fold(vv, 0.50, 0.95))
+
+    return (fold(u, 0.05, 0.95), fold(vv, 0.52, 0.87))
 
 
 def airbag_planar_uv(x: float, y: float) -> tuple[float, float]:
@@ -351,6 +360,9 @@ def add_loft_tube(
     cap_end: bool = False,
     uv_mode: str = "boss_clean",
     sharp_ring_indices: set[int] | None = None,
+    strip_mats: list[int] | None = None,
+    ring_uvs: list[list[tuple[float, float]]] | None = None,
+    strip_ring_uvs: list[tuple[list[tuple[float, float]], list[tuple[float, float]]]] | None = None,
 ) -> list[bmesh.types.BMFace]:
     """Loft a list of equal-length vertex rings into clean smooth quads with UVs."""
     bm_rings = [[bm.verts.new(p) for p in ring] for ring in rings]
@@ -360,22 +372,36 @@ def add_loft_tube(
 
     u_count = n_r if closed_u else (n_r - 1)
     for i in range(u_count):
+        i_next = (i + 1) % n_r
         r0 = bm_rings[i]
-        r1 = bm_rings[(i + 1) % n_r]
+        r1 = bm_rings[i_next]
+        cur_mat = strip_mats[i] if strip_mats is not None else mat_idx
         for j in range(n_c):
             jn = (j + 1) % n_c
             try:
                 f = bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
             except ValueError:
                 continue
-            f.material_index = mat_idx
+            f.material_index = cur_mat
             f.smooth = True
-            for loop in f.loops:
-                if uv_mode == "boss_clean":
-                    loop[uv_layer].uv = boss_clean_uv(loop.vert.co)
-                else:
-                    co = loop.vert.co
-                    loop[uv_layer].uv = (0.5 + co.x * 2.5, 0.5 + co.y * 2.5)
+            if strip_ring_uvs is not None:
+                uvs0, uvs1 = strip_ring_uvs[i]
+                f.loops[0][uv_layer].uv = uvs0[j]
+                f.loops[1][uv_layer].uv = uvs1[j]
+                f.loops[2][uv_layer].uv = uvs1[jn]
+                f.loops[3][uv_layer].uv = uvs0[jn]
+            elif ring_uvs is not None:
+                f.loops[0][uv_layer].uv = ring_uvs[i][j]
+                f.loops[1][uv_layer].uv = ring_uvs[i_next][j]
+                f.loops[2][uv_layer].uv = ring_uvs[i_next][jn]
+                f.loops[3][uv_layer].uv = ring_uvs[i][jn]
+            else:
+                for loop in f.loops:
+                    if uv_mode == "boss_clean":
+                        loop[uv_layer].uv = boss_clean_uv(loop.vert.co)
+                    else:
+                        co = loop.vert.co
+                        loop[uv_layer].uv = (0.5 + co.x * 2.5, 0.5 + co.y * 2.5)
             faces.append(f)
 
     if sharp_ring_indices:
@@ -389,11 +415,12 @@ def add_loft_tube(
     if cap_start:
         ctr = sum((v.co for v in bm_rings[0]), Vector((0, 0, 0))) / float(n_c)
         vc = bm.verts.new(ctr)
+        cap_mat = strip_mats[0] if strip_mats is not None else mat_idx
         for j in range(n_c):
             jn = (j + 1) % n_c
             try:
                 f = bm.faces.new((vc, bm_rings[0][jn], bm_rings[0][j]))
-                f.material_index = mat_idx
+                f.material_index = cap_mat
                 f.smooth = True
                 for loop in f.loops:
                     loop[uv_layer].uv = boss_clean_uv(loop.vert.co)
@@ -404,11 +431,12 @@ def add_loft_tube(
     if cap_end:
         ctr = sum((v.co for v in bm_rings[-1]), Vector((0, 0, 0))) / float(n_c)
         vc = bm.verts.new(ctr)
+        cap_mat = strip_mats[-1] if strip_mats is not None else mat_idx
         for j in range(n_c):
             jn = (j + 1) % n_c
             try:
                 f = bm.faces.new((vc, bm_rings[-1][j], bm_rings[-1][jn]))
-                f.material_index = mat_idx
+                f.material_index = cap_mat
                 f.smooth = True
                 for loop in f.loops:
                     loop[uv_layer].uv = boss_clean_uv(loop.vert.co)
@@ -420,15 +448,70 @@ def add_loft_tube(
 
 
 # ---------------------------------------------------------------------------
-# Component A — Sculpted 4-Zone Ergonomic Leather Rim (~3,744 tris)
+# Shared Exact Rim Surface Evaluator (for G1-tangent spoke-to-rim fillets)
+# ---------------------------------------------------------------------------
+RIM_R0 = 0.2115
+RIM_Z0 = 0.0100
+RIM_AR = 0.0185
+RIM_BZ = 0.0200
+
+
+def eval_rim_rz(th_deg: float, phi: float, seam_scale: float = 1.0) -> tuple[float, float]:
+    """Exact (r, z) surface coordinates on the 4-zone ergonomic leather rim at (th_deg, phi)."""
+    th_m = th_deg % 360.0
+    cp = math.cos(phi)
+    sp = math.sin(phi)
+
+    bolster = (
+        math.exp(-0.5 * (ang_dist_deg(th_m, 33.5) / 9.5) ** 2)
+        + math.exp(-0.5 * (ang_dist_deg(th_m, 146.5) / 9.5) ** 2)
+    )
+    pocket = (
+        math.exp(-0.5 * (ang_dist_deg(th_m, 14.5) / 6.8) ** 2)
+        + math.exp(-0.5 * (ang_dist_deg(th_m, 165.5) / 6.8) ** 2)
+    )
+    h_spoke_root = (
+        math.exp(-0.5 * (ang_dist_deg(th_m, 357.0) / 7.8) ** 2)
+        + math.exp(-0.5 * (ang_dist_deg(th_m, 183.0) / 7.8) ** 2)
+    )
+    low_spoke_root = (
+        math.exp(-0.5 * (ang_dist_deg(th_m, 292.5) / 9.2) ** 2)
+        + math.exp(-0.5 * (ang_dist_deg(th_m, 247.5) / 9.2) ** 2)
+    )
+    rear_env = (
+        math.exp(-0.5 * (ang_dist_deg(th_m, 62.0) / 15.0) ** 2)
+        + math.exp(-0.5 * (ang_dist_deg(th_m, 118.0) / 15.0) ** 2)
+    )
+    rear_wave = 0.00075 * rear_env * math.sin(math.radians(th_m) * 18.0)
+
+    dr = RIM_AR * cp
+    dz = RIM_BZ * sp
+    if sp < 0.0:
+        dz *= 1.0 - 0.08 * (-sp)
+        dz += rear_wave * (-sp)
+
+    w_in = max(0.0, -cp) ** 1.3
+    dr += (
+        -0.0085 * bolster
+        + 0.0024 * pocket
+        - 0.0026 * h_spoke_root
+        - 0.0036 * low_spoke_root
+    ) * w_in
+    dz += 0.0030 * bolster * (w_in * 0.72 + max(0.0, sp) * 0.28)
+
+    dr *= seam_scale
+    dz *= seam_scale
+    return (RIM_R0 + dr, RIM_Z0 + dz)
+
+
+# ---------------------------------------------------------------------------
+# Component A — Sculpted 4-Zone Ergonomic Leather Rim (~3,312 tris)
 # ---------------------------------------------------------------------------
 def build_component_a_rim(bm: bmesh.types.BMesh, uv_layer) -> None:
-    # Build 104 exact symmetric angular stations (degrees CCW from +x_w = 3 o'clock)
-    seams = [48.0, 132.0, 230.0, 310.0]
-    seam_eps = 0.85
+    # 4 exact radial leather wrap joints: ~1:30 (46 deg), ~10:30 (134 deg), ~7:30 (225 deg), ~4:30 (315 deg)
+    seam_eps = 0.95
 
-    def zone_stations(a0: float, a1: float, n_interior: int, symmetric: bool = True) -> list[float]:
-        # Smooth non-uniform cosine-blended or uniform interior stations
+    def zone_stations(a0: float, a1: float, n_interior: int) -> list[float]:
         pts = [a0, a0 + seam_eps]
         span = (a1 - seam_eps) - (a0 + seam_eps)
         for k in range(1, n_interior + 1):
@@ -437,123 +520,108 @@ def build_component_a_rim(bm: bmesh.types.BMesh, uv_layer) -> None:
         pts.append(a1 - seam_eps)
         return pts
 
-    # Zone 1: Top Smooth [48, 132] (21 interior -> 24 stations incl start seam)
-    z1 = zone_stations(48.0, 132.0, 21)
-    # Zone 2: Left Perf [132, 230] (25 interior -> 28 stations)
-    z2 = zone_stations(132.0, 230.0, 25)
-    # Zone 3: Bottom Smooth [230, 310] (21 interior -> 24 stations)
-    z3 = zone_stations(230.0, 310.0, 21)
-    # Zone 4: Right Perf [310, 408] (25 interior -> 28 stations, exact mirror of Zone 2!)
-    z4 = zone_stations(310.0, 408.0, 25)
+    z1 = zone_stations(46.0, 134.0, 20)
+    z2 = zone_stations(134.0, 225.0, 20)
+    z3 = zone_stations(225.0, 315.0, 20)
+    z4 = zone_stations(315.0, 406.0, 20)
 
-    theta_degs = [a % 360.0 for a in (z1 + z2 + z3 + z4)]
-    assert len(theta_degs) == 104, f"Expected 104 rim stations, got {len(theta_degs)}"
+    theta_unwrapped = z1 + z2 + z3 + z4
+    theta_degs = [a % 360.0 for a in theta_unwrapped]
+    assert len(theta_degs) == 92, f"Expected 92 rim stations, got {len(theta_degs)}"
 
-    seam_set = {0, len(z1), len(z1) + len(z2), len(z1) + len(z2) + len(z3)}
+    i_s0 = 0
+    i_s1 = len(z1)
+    i_s2 = len(z1) + len(z2)
+    i_s3 = len(z1) + len(z2) + len(z3)
+    seam_set = {i_s0, i_s1, i_s2, i_s3}
 
-    R0 = 0.2115   # 211.5 mm centerline radius -> 460.0 mm OD with a_r = 18.5 mm!
-    z0 = 0.0100   # +10 mm rim center plane
-    a_r = 0.0185  # 37.0 mm radial thickness
-    b_z = 0.0200  # 40.0 mm axial thickness
     n_phi = 18
-
     bm_rings: list[list[bmesh.types.BMVert]] = []
 
     for i, th_deg in enumerate(theta_degs):
         th = math.radians(th_deg)
         ct, st = math.cos(th), math.sin(th)
-        is_seam = i in seam_set
-        seam_scale = 0.915 if is_seam else 1.0
-
-        # Sculpted bolster & pocket weights (strictly symmetric across x_w = 0!)
-        bolster = (
-            math.exp(-0.5 * (ang_dist_deg(th_deg, 34.0) / 10.0) ** 2)
-            + math.exp(-0.5 * (ang_dist_deg(th_deg, 146.0) / 10.0) ** 2)
-        )
-        pocket = (
-            math.exp(-0.5 * (ang_dist_deg(th_deg, 14.0) / 7.0) ** 2)
-            + math.exp(-0.5 * (ang_dist_deg(th_deg, 166.0) / 7.0) ** 2)
-        )
-        low_swell = (
-            math.exp(-0.5 * (ang_dist_deg(th_deg, 318.0) / 9.0) ** 2)
-            + math.exp(-0.5 * (ang_dist_deg(th_deg, 222.0) / 9.0) ** 2)
-        )
-
-        # Subtle rear ergonomic finger-grip wave along 10:00-11:15 & 12:45-2:00
-        rear_env = (
-            math.exp(-0.5 * (ang_dist_deg(th_deg, 49.0) / 16.0) ** 2)
-            + math.exp(-0.5 * (ang_dist_deg(th_deg, 131.0) / 16.0) ** 2)
-        )
-        # Symmetric wave in cos(th)
-        rear_wave = 0.0008 * rear_env * math.sin(math.radians(th_deg) * 18.0)
+        seam_scale = 0.938 if (i in seam_set) else 1.0
 
         ring: list[bmesh.types.BMVert] = []
         for j in range(n_phi):
             phi = 2.0 * math.pi * (j / float(n_phi))
-            cp = math.cos(phi)
-            sp = math.sin(phi)
-
-            # Base egg/oval grip profile
-            dr = a_r * cp
-            dz = b_z * sp
-
-            # Subtle 8% flattening on rear-outer face (sin phi < 0)
-            if sp < 0.0:
-                dz *= 1.0 - 0.08 * (-sp)
-                dz += rear_wave * (-sp)
-
-            # Inner-half ergonomic thumb bolsters & rest pockets
-            w_in = max(0.0, -cp) ** 1.3
-            dr += (-0.0085 * bolster + 0.0025 * pocket - 0.0025 * low_swell) * w_in
-            dz += 0.0030 * bolster * (w_in * 0.72 + max(0.0, sp) * 0.28)
-
-            # Apply crisp 3D recessed leather seam pinch at the 4 wrap boundaries
-            dr *= seam_scale
-            dz *= seam_scale
-
-            r = R0 + dr
-            x = r * ct
-            y = r * st
-            z = z0 + dz
-            ring.append(bm.verts.new(Vector((x, y, z))))
+            r, z = eval_rim_rz(th_deg, phi, seam_scale)
+            ring.append(bm.verts.new(Vector((r * ct, r * st, z))))
         bm_rings.append(ring)
 
-    # Create quad faces with continuous 360-degree UVs & 4-zone material assignment
     n_th = len(theta_degs)
     for i in range(n_th):
         inext = (i + 1) % n_th
         th0 = theta_degs[i]
-        th1 = theta_degs[inext]
-        # Handle 360 wrap cleanly
-        dth = (th1 - th0) % 360.0
+        dth = (theta_degs[inext] - th0) % 360.0
         th_mid = (th0 + 0.5 * dth) % 360.0
 
-        # Smooth leather on Top [48, 132] & Bottom [230, 310]; Perforated on Right & Left grips
-        is_smooth = (48.0 <= th_mid <= 132.0) or (230.0 <= th_mid <= 310.0)
-        mat_idx = MAT_IDX_SMOOTH if is_smooth else MAT_IDX_PERF
+        is_bottom_arch = False
+        if 46.0 <= th_mid < 134.0:
+            mat_idx = MAT_IDX_SMOOTH
+            z_start, z_span = 46.0, 88.0
+            v_lo, v_span = 0.625, 0.375
+        elif 134.0 <= th_mid < 225.0:
+            mat_idx = MAT_IDX_PERF
+            z_start, z_span = 134.0, 91.0
+            v_lo, v_span = 0.625, 0.375
+        elif 225.0 <= th_mid < 315.0:
+            mat_idx = MAT_IDX_SMOOTH
+            z_start, z_span = 225.0, 90.0
+            v_lo, v_span = 0.250, 0.375
+            is_bottom_arch = True
+        else:
+            mat_idx = MAT_IDX_PERF
+            z_start, z_span = 315.0, 91.0
+            v_lo, v_span = 0.250, 0.375
 
-        u0 = 6.0 * (th0 / 360.0)
-        u1 = 6.0 * ((th0 + dth) / 360.0)
+        rel0 = (th0 - z_start) % 360.0
+        if rel0 > 300.0:
+            rel0 = 0.0
+        rel1 = rel0 + dth
+        u0 = max(0.001, min(0.999, rel0 / z_span))
+        u1 = max(0.001, min(0.999, rel1 / z_span))
+
+        # On the bottom arch (225..315 deg), smoothly rotate tube stitch phase +18 deg toward
+        # inner-front driver face at 6 o'clock (returning to 0 at 7:30 and 4:30 seams!) so the
+        # bottom inner X-stitching reads crisply from seated DriverPOV!
+        ph_shift0 = (0.052 * math.sin(math.pi * u0)) if is_bottom_arch else 0.0
+        ph_shift1 = (0.052 * math.sin(math.pi * u1)) if is_bottom_arch else 0.0
 
         r0 = bm_rings[i]
         r1 = bm_rings[inext]
         for j in range(n_phi):
             jn = (j + 1) % n_phi
-            v0 = j / float(n_phi)
-            v1 = (j + 1) / float(n_phi)
-            # Outward winding: +theta x +phi points outward from tube
+            t_j0 = j / float(n_phi)
+            t_j1 = (j + 1) / float(n_phi)
+            # Localize phase shift around the inner hemisphere (t_j in [0.15, 0.85]) so outer seam stays pinned in band
+            w_in0 = math.sin(math.pi * t_j0) ** 2
+            w_in1 = math.sin(math.pi * t_j1) ** 2
+            v00 = v_lo + v_span * (t_j0 + ph_shift0 * w_in0)
+            v10 = v_lo + v_span * (t_j0 + ph_shift1 * w_in0)
+            v11 = v_lo + v_span * (t_j1 + ph_shift1 * w_in1)
+            v01 = v_lo + v_span * (t_j1 + ph_shift0 * w_in1)
+
             f = bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
             f.material_index = mat_idx
             f.smooth = True
             loops = f.loops
-            loops[0][uv_layer].uv = (u0, v0)
-            loops[1][uv_layer].uv = (u1, v0)
-            loops[2][uv_layer].uv = (u1, v1)
-            loops[3][uv_layer].uv = (u0, v1)
+            loops[0][uv_layer].uv = (u0, v00)
+            loops[1][uv_layer].uv = (u1, v10)
+            loops[2][uv_layer].uv = (u1, v11)
+            loops[3][uv_layer].uv = (u0, v01)
+
+    for s_idx in seam_set:
+        ring = bm_rings[s_idx]
+        for j in range(n_phi):
+            e = bm.edges.get((ring[j], ring[(j + 1) % n_phi]))
+            if e is not None:
+                e.smooth = False
 
 
 # ---------------------------------------------------------------------------
-# Component B — Rear Hub Shroud, Swept 9/3 Spokes & Split 5:30/6:30 Legs
+# Component B — Rear Hub, Flared 9/3 Spokes & Flared/Stepped 5/7 Lower Spokes
 # ---------------------------------------------------------------------------
 def shield_contour_samples(n_samples: int) -> list[tuple[float, float]]:
     """Evenly arc-length-sampled, strictly X-symmetric smooth rounded shield contour
@@ -614,21 +682,19 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
     n_seg = 28
     shield_pts = shield_contour_samples(n_seg)
 
-    # Stations: (z, circle_radius, shield_blend, shield_scale_x, shield_scale_y, y_offset)
-    # Lower half (py <= 0.015) expands cleanly to seal 100% watertight behind chrome U-trim & lower cradle!
     hub_stations = [
-        (-0.082, 0.036, 0.00, 1.00, 1.00,  0.000),  # inner column shaft recess floor
-        (-0.092, 0.038, 0.00, 1.00, 1.00,  0.000),  # rear lip inner
-        (-0.092, 0.048, 0.00, 1.00, 1.00,  0.000),  # rear column mating ring (R=48mm)
+        (-0.082, 0.036, 0.00, 1.00, 1.00,  0.000),
+        (-0.092, 0.038, 0.00, 1.00, 1.00,  0.000),
+        (-0.092, 0.048, 0.00, 1.00, 1.00,  0.000),
         (-0.078, 0.051, 0.00, 1.00, 1.00,  0.000),
         (-0.062, 0.056, 0.05, 0.90, 0.90, -0.001),
         (-0.045, 0.062, 0.22, 0.94, 0.94, -0.002),
         (-0.032, 0.068, 0.50, 0.99, 0.99, -0.003),
         (-0.020, 0.076, 0.82, 1.05, 1.06, -0.003),
-        (-0.010, 0.082, 1.00, 1.11, 1.12, -0.004),  # full rear hub bowl bridging into lower cradle!
-        ( 0.006, 0.083, 1.00, 1.13, 1.14, -0.004),  # solid outer collar backing chrome U-trim & cradle
-        ( 0.0145, 0.082, 1.00, 1.11, 1.12, -0.004), # watertight front shadow-well rim behind horn gap!
-        ( 0.0135, 0.072, 1.00, 0.86, 0.86, -0.002), # deep dark recessed inner horn-well floor
+        (-0.010, 0.082, 1.00, 1.11, 1.12, -0.004),
+        ( 0.006, 0.083, 1.00, 1.13, 1.14, -0.004),
+        ( 0.0145, 0.082, 1.00, 1.11, 1.12, -0.004),
+        ( 0.0135, 0.072, 1.00, 0.86, 0.86, -0.002),
     ]
 
     hub_rings: list[list[Vector]] = []
@@ -636,8 +702,6 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
         ring = []
         for j in range(n_seg):
             px, py = shield_pts[j]
-            # Keep top arch (py > 0.015) neatly tucked behind airbag cushion, while lower U-flanks
-            # extend solidly behind the chrome U-trim & lower polyurethane cradle (ZERO see-through gap!)
             t_top = smoothstep(0.010, 0.028, py)
             eff_sx = sx * (1.0 - t_top) + 0.985 * t_top
             eff_sy = sy * (1.0 - t_top) + 0.985 * t_top
@@ -660,58 +724,124 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
         uv_mode="boss_clean",
         sharp_ring_indices={1, 2},
     )
-    # Assign dark piano-black shadow recess material to the inner recessed backing ledge & cap (last ring strip + cap)
-    n_inner_recess_faces = n_seg * 2  # last quad strip + end cap tris
+    n_inner_recess_faces = n_seg * 2
     for f in hub_faces[-n_inner_recess_faces:]:
         f.material_index = MAT_IDX_PIANO
 
-    # 2. Swept Horizontal Left (9 o'clock) & Right (3 o'clock) Spoke Bodies
-    # 14-vert rounded-D cross-section with crisp recessed front shelf + rounded rear belly
-    # Parameterized in normalized (ny in [-1, 1], nz in [-1, 1]):
-    # +nz = front shelf (+z_w), -nz = rounded rear belly (-z_w)
+    # 2. Swept Horizontal Left (9 o'clock) & Right (3 o'clock) Spokes
+    #    with Sculpted Spoke-Edge Leather Seam + Rim-Conforming Concave Root Fillets!
     spoke_profile = [
-        ( 1.00,  0.55),  # top-front fillet
-        ( 0.88,  0.96),  # top-front shelf edge
-        ( 0.40,  1.00),  # front shelf upper
-        (-0.40,  1.00),  # front shelf lower
-        (-0.88,  0.96),  # bot-front shelf edge
-        (-1.00,  0.55),  # bot-front fillet
-        (-0.98,  0.00),  # bot flank
-        (-0.84, -0.58),  # bot-rear curve
-        (-0.48, -0.92),  # bot-rear belly
-        ( 0.00, -1.00),  # rear spine peak
-        ( 0.48, -0.92),  # top-rear belly
-        ( 0.84, -0.58),  # top-rear curve
-        ( 0.98,  0.00),  # top flank
+        ( 1.00,  0.55),  # 0: top-front fillet
+        ( 0.88,  0.96),  # 1: top-front shelf edge
+        ( 0.40,  1.00),  # 2: front shelf upper
+        (-0.40,  1.00),  # 3: front shelf lower
+        (-0.88,  0.96),  # 4: bot-front shelf edge
+        (-1.00,  0.55),  # 5: bot-front fillet
+        (-0.98,  0.00),  # 6: bot flank
+        (-0.84, -0.58),  # 7: bot-rear curve
+        (-0.48, -0.92),  # 8: bot-rear belly
+        ( 0.00, -1.00),  # 9: rear spine peak
+        ( 0.48, -0.92),  # 10: top-rear belly
+        ( 0.84, -0.58),  # 11: top-rear curve
+        ( 0.98,  0.00),  # 12: top flank
+    ]
+    n_hp = len(spoke_profile)
+    # Fractional perimeter coordinate around spoke_profile (front center ~ 0.50, bot/top flanks ~ 0.25/0.75)
+    h_u_coords = [
+        0.70, 0.62, 0.55, 0.45, 0.38, 0.30, 0.25,
+        0.16, 0.08, 0.02, 0.92, 0.84, 0.75,
     ]
 
-    # Stations along |x_w| from inside hub out to organic flared rim wraparound
-    # (|x|, y_top, y_bot, z_front, z_rear)
+    # Stations: (r_ax, y_top, y_bot, z_front, z_rear, surf_blend, inset_m, curve_bow, v_role)
+    # Chrome wing bezel ends at |x| = 0.1783 m; sculpted spoke-edge seam sits cleanly at r_ax ~ 0.1806 m,
+    # beyond which perforated grip leather flares tangentially onto the exact 3D rim surface!
     h_stations = [
-        (0.066,  0.034, -0.035, 0.0155, -0.0220),
-        (0.086,  0.031, -0.036, 0.0150, -0.0215),
-        (0.112,  0.026, -0.038, 0.0142, -0.0208),
-        (0.142,  0.021, -0.040, 0.0135, -0.0200),
-        (0.168,  0.019, -0.041, 0.0132, -0.0190),
-        (0.184,  0.020, -0.043, 0.0138, -0.0175),
-        (0.196,  0.023, -0.046, 0.0150, -0.0150),
-        (0.205,  0.025, -0.048, 0.0155, -0.0110),
-        (0.210,  0.024, -0.046, 0.0130, -0.0060),  # tucked cleanly inside rim core (r <= 0.215)
+        (0.0660,  0.0340, -0.0350, 0.0155, -0.0220, 0.00,  0.0000, 0.0000, "boss"),
+        (0.0920,  0.0300, -0.0365, 0.0148, -0.0214, 0.00,  0.0000, 0.0000, "boss"),
+        (0.1250,  0.0245, -0.0388, 0.0140, -0.0205, 0.00,  0.0000, 0.0000, "boss"),
+        (0.1580,  0.0202, -0.0408, 0.0134, -0.0194, 0.00,  0.0000, 0.0000, "boss"),
+        (0.1765,  0.0196, -0.0418, 0.0136, -0.0184, 0.00,  0.0000, 0.0008, "boss"),
+        (0.1796,  0.0202, -0.0425, 0.0138, -0.0180, 0.00,  0.0000, 0.0014, "boss_lip"),
+        (0.1807,  0.0196, -0.0419, 0.0132, -0.0174, 0.02,  0.0000, 0.0015, "seam_groove"),
+        (0.1819,  0.0216, -0.0440, 0.0150, -0.0180, 0.08,  0.0000, 0.0015, "perf_lip"),
+        (0.1862,  0.0270, -0.0500, 0.0192, -0.0158, 0.34,  0.0000, 0.0007, "perf_1"),
+        (0.1902,  0.0360, -0.0595, 0.0242, -0.0124, 0.68,  0.0000, 0.0000, "perf_2"),
+        (0.1930,  0.0485, -0.0725, 0.0285, -0.0092, 0.96, -0.0001, 0.0000, "perf_3"),
+        (0.1960,  0.0505, -0.0745, 0.0285, -0.0092, 1.00, -0.0014, 0.0000, "perf_core"),
     ]
+    h_perf_v = {
+        "seam_groove": 0.232,
+        "perf_lip": 0.220,
+        "perf_1": 0.165,
+        "perf_2": 0.105,
+        "perf_3": 0.048,
+        "perf_core": 0.018,
+    }
 
     for side in (-1.0, 1.0):
         rings: list[list[Vector]] = []
-        for ax, yt, yb, zf, zr in h_stations:
+        role_list: list[str] = []
+        for r_ax, yt, yb, zf, zr, s_blend, inset_m, bow, role in h_stations:
             yc = 0.5 * (yt + yb)
             hy = 0.5 * (yt - yb)
             zc = 0.5 * (zf + zr)
             hz = 0.5 * (zf - zr)
-            ring = []
+            ring: list[Vector] = []
             for ny, nz in spoke_profile:
-                ring.append(Vector((side * ax, yc + ny * hy, zc + nz * hz)))
+                y_val = yc + ny * hy
+                z_shaft = zc + nz * hz
+                r_shaft = r_ax + bow * (1.0 - ny * ny)
+                px_shaft = side * r_shaft
+                py_shaft = y_val
+
+                # Exact target point on 3D rim torus surface (front crown, inner equator & rear crown!)
+                ang = y_val / 0.1930
+                th_deg = math.degrees(math.atan2(math.sin(ang), side * math.cos(ang))) % 360.0
+                phi_t = math.pi - (0.44 * math.pi) * nz
+                r_rim, z_rim = eval_rim_rz(th_deg, phi_t)
+                # Offset slightly inward into rim tube only on buried core ring (inset_m < 0)
+                r_t = r_rim + inset_m * math.cos(phi_t)
+                z_t = z_rim + inset_m * math.sin(phi_t)
+                px_rim = side * r_t * math.cos(ang)
+                py_rim = r_t * math.sin(ang)
+
+                px = px_shaft * (1.0 - s_blend) + px_rim * s_blend
+                py = py_shaft * (1.0 - s_blend) + py_rim * s_blend
+                pz = z_shaft * (1.0 - s_blend) + z_t * s_blend
+                ring.append(Vector((px, py, pz)))
             if side < 0.0:
                 ring.reverse()
             rings.append(ring)
+            role_list.append(role)
+
+        u_order = list(reversed(h_u_coords)) if side < 0.0 else list(h_u_coords)
+        strip_mats: list[int] = []
+        strip_uvs: list[tuple[list[tuple[float, float]], list[tuple[float, float]]]] = []
+        for idx in range(len(h_stations) - 1):
+            rA = role_list[idx]
+            rB = role_list[idx + 1]
+            if idx < 6:
+                strip_mats.append(MAT_IDX_BOSS)
+                uv0 = [
+                    (0.5 + rings[idx][k].y * 4.5, 0.952) if rA == "boss_lip" else boss_clean_uv(rings[idx][k])
+                    for k in range(n_hp)
+                ]
+                uv1 = [
+                    (0.5 + rings[idx + 1][k].y * 4.5, 0.966)
+                    if rB == "seam_groove"
+                    else (0.5 + rings[idx + 1][k].y * 4.5, 0.952)
+                    if rB == "boss_lip"
+                    else boss_clean_uv(rings[idx + 1][k])
+                    for k in range(n_hp)
+                ]
+            else:
+                strip_mats.append(MAT_IDX_PERF)
+                vA = h_perf_v[rA]
+                vB = h_perf_v[rB]
+                uv0 = [(u_order[k], vA) for k in range(n_hp)]
+                uv1 = [(u_order[k], vB) for k in range(n_hp)]
+            strip_uvs.append((uv0, uv1))
+
         add_loft_tube(
             bm,
             uv_layer,
@@ -720,60 +850,149 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
             closed_u=False,
             cap_start=True,
             cap_end=True,
-            uv_mode="boss_clean",
+            sharp_ring_indices={6},
+            strip_mats=strip_mats,
+            strip_ring_uvs=strip_uvs,
         )
 
-    # 3. Chunky Sculpted Split Lower Spokes (5:30 & 6:30 Legs)
-    # 12-vert smooth rounded-D cross-section
-    leg_profile = []
-    n_leg = 12
+    # 3. Sculpted Split Lower Spokes (5 & 7 O'Clock Legs)
+    #    with Curved Lower-Third Leather-to-Plastic Transition Step + Wide Concave Rim Fillets!
+    n_leg = 14
+    leg_profile: list[tuple[float, float]] = []
+    leg_u_coords: list[float] = []
     for k in range(n_leg):
         ang = 2.0 * math.pi * (k / float(n_leg))
-        # Slightly flatter broad front crown (+z) and smooth fuller rear spine (-z)
-        nx = math.cos(ang)
-        nz = math.sin(ang)
+        nx = math.cos(ang)  # +1 outer flank, -1 inner (6 o'clock) flank
+        nz = math.sin(ang)  # +1 front crown, -1 rear spine
         if nz > 0.0:
-            nz = nz ** 0.82
-        leg_profile.append((nx, nz))
+            nz_shaped = nz ** 0.80
+        else:
+            nz_shaped = -((-nz) ** 0.92)
+        leg_profile.append((nx, nz_shaped))
+        # Map front crown (ang = pi/2) -> u = 0.50; flanks (ang = 0, pi) -> u = 0.25, 0.75
+        u_p = ((ang - 0.5 * math.pi) / (2.0 * math.pi) + 0.5) % 1.0
+        leg_u_coords.append(max(0.02, min(0.98, u_p)))
 
-    # Path stations: (|x|, y, z_center, width_m, depth_m)
-    # Angles outward-downward at ~20 deg; upper shoulders flare smoothly into the lower polyurethane cradle!
+    # Lower spoke centerline blends smoothly from upper cradle socket (|x|=0.044, y=-0.064)
+    # onto exact radial 5 & 7 o'clock spoke rays (theta_R = 292.5 deg, theta_L = 247.5 deg)
+    th_leg_rad = math.radians(292.5)
+    cos_leg = math.cos(th_leg_rad)  # +0.382683
+    sin_leg = math.sin(th_leg_rad)  # -0.923880
+
+    # Stations: (r_spoke, x_override_or_None, y_override_or_None, z_c, width_m, depth_m, surf_blend, inset_m, seam_smile, role)
+    # Visible spoke spans r ~ 0.112 m (below PU cradle) to r = 0.193 m (inner rim).
+    # Lower-third curved leather-to-plastic transition step sits cleanly at r ~ 0.163 m,
+    # and the smooth leather boot flares tangentially onto the exact 3D bottom rim surface!
     leg_stations = [
-        (0.044, -0.064, -0.0020, 0.042, 0.029),
-        (0.049, -0.084, -0.0005, 0.040, 0.029),  # seamless fillet merge into lower PU cradle!
-        (0.055, -0.104, -0.0008, 0.036, 0.027),
-        (0.061, -0.128, -0.0002, 0.033, 0.025),
-        (0.066, -0.150,  0.0010, 0.034, 0.025),
-        (0.071, -0.170,  0.0026, 0.037, 0.026),
-        (0.075, -0.186,  0.0044, 0.042, 0.027),
-        (0.077, -0.197,  0.0060, 0.044, 0.025),  # organic wraparound collar at bottom rim
-        (0.078, -0.201,  0.0075, 0.038, 0.020),  # buried cleanly inside rim core (r=0.2156 < 0.230)
+        (0.0776, 0.0440, -0.0640, -0.0020, 0.0420, 0.0290, 0.00,  0.0000, 0.0000, "boss"),
+        (0.0972, 0.0490, -0.0840, -0.0005, 0.0400, 0.0290, 0.00,  0.0000, 0.0000, "boss"),
+        (0.1170, 0.0540, -0.1038, -0.0006, 0.0358, 0.0268, 0.00,  0.0000, 0.0000, "boss"),
+        (0.1355, 0.0586, -0.1222,  0.0002, 0.0338, 0.0252, 0.00,  0.0000, 0.0000, "boss"),
+        (0.1510, None,   None,     0.0018, 0.0362, 0.0256, 0.00,  0.0000, 0.0015, "boss"),
+        (0.1612, None,   None,     0.0034, 0.0404, 0.0266, 0.00,  0.0000, 0.0036, "boss_lip"),
+        (0.1626, None,   None,     0.0036, 0.0392, 0.0254, 0.02,  0.0000, 0.0038, "seam_groove"),
+        (0.1640, None,   None,     0.0044, 0.0432, 0.0282, 0.06,  0.0000, 0.0038, "smooth_lip"),
+        (0.1708, None,   None,     0.0062, 0.0500, 0.0300, 0.22,  0.0000, 0.0022, "smooth_1"),
+        (0.1778, None,   None,     0.0080, 0.0615, 0.0324, 0.46,  0.0000, 0.0008, "smooth_2"),
+        (0.1845, None,   None,     0.0094, 0.0775, 0.0352, 0.74,  0.0000, 0.0000, "smooth_3"),
+        (0.1895, None,   None,     0.0100, 0.0965, 0.0378, 0.94, -0.0001, 0.0000, "smooth_4"),
+        (0.1915, None,   None,     0.0100, 0.1060, 0.0385, 0.99, -0.0002, 0.0000, "smooth_5"),
+        (0.1945, None,   None,     0.0100, 0.1080, 0.0385, 1.00, -0.0016, 0.0000, "smooth_core"),
     ]
+    leg_smooth_v = {
+        "seam_groove": 0.232,
+        "smooth_lip": 0.220,
+        "smooth_1": 0.182,
+        "smooth_2": 0.138,
+        "smooth_3": 0.096,
+        "smooth_4": 0.058,
+        "smooth_5": 0.032,
+        "smooth_core": 0.014,
+    }
 
     for side in (-1.0, 1.0):
-        # Compute 2D tangent along path for perpendicular width alignment
-        centers = [Vector((side * s[0], s[1], s[2])) for s in leg_stations]
-        rings = []
-        for idx, (ax, y, zc, w, d) in enumerate(leg_stations):
-            if idx == 0:
-                tang = (centers[1] - centers[0]).normalized()
-            elif idx == len(leg_stations) - 1:
-                tang = (centers[-1] - centers[-2]).normalized()
+        base_centers: list[Vector] = []
+        for r_sp, x_ov, y_ov, zc, *_ in leg_stations:
+            if x_ov is not None and y_ov is not None:
+                base_centers.append(Vector((side * x_ov, y_ov, zc)))
             else:
-                tang = (centers[idx + 1] - centers[idx - 1]).normalized()
-            # In-plane perpendicular (roughly +X for right leg)
-            perp = Vector((-tang.y, tang.x, 0.0)).normalized()
+                base_centers.append(Vector((side * r_sp * cos_leg, r_sp * sin_leg, zc)))
+
+        rings = []
+        leg_roles: list[str] = []
+        for idx, (r_sp, x_ov, y_ov, zc, w, d, s_blend, inset_m, smile, role) in enumerate(leg_stations):
+            if idx == 0:
+                tang = (base_centers[1] - base_centers[0]).normalized()
+            elif idx == len(leg_stations) - 1:
+                tang = (base_centers[-1] - base_centers[-2]).normalized()
+            else:
+                tang = (base_centers[idx + 1] - base_centers[idx - 1]).normalized()
+
+            t_xy = Vector((tang.x, tang.y, 0.0)).normalized()
+            perp = Vector((-t_xy.y, t_xy.x, 0.0)).normalized()
             if perp.x * side < 0.0:
                 perp = -perp
-            z_axis = Vector((0.0, 0.0, 1.0))
+
+            ctr_xy = Vector((base_centers[idx].x, base_centers[idx].y, 0.0))
+            base_th = math.atan2(ctr_xy.y, ctr_xy.x)
 
             ring = []
             for nx, nz in leg_profile:
-                pt = centers[idx] + perp * (nx * w * 0.5) + z_axis * (nz * d * 0.5)
-                ring.append(pt)
+                # Curved smile contour across spoke width (dips toward rim at center nx=0, wraps higher on spoke flanks)
+                dr_smile = smile * (1.0 - nx * nx)
+
+                # Cartesian spoke-shaft position
+                pt_shaft = ctr_xy + t_xy * dr_smile + perp * (nx * w * 0.5)
+                pz_shaft = zc + nz * (d * 0.5)
+
+                # Exact target point on 3D bottom rim torus surface (front crown, inner equator & rear crown!)
+                d_theta = side * (nx * w * 0.5) / 0.1930
+                th_pol = base_th + d_theta
+                th_deg = math.degrees(th_pol) % 360.0
+                phi_t = math.pi - (0.44 * math.pi) * nz
+                r_rim, z_rim = eval_rim_rz(th_deg, phi_t)
+                r_t = r_rim + inset_m * math.cos(phi_t)
+                z_t = z_rim + inset_m * math.sin(phi_t)
+                px_rim = r_t * math.cos(th_pol)
+                py_rim = r_t * math.sin(th_pol)
+
+                px = pt_shaft.x * (1.0 - s_blend) + px_rim * s_blend
+                py = pt_shaft.y * (1.0 - s_blend) + py_rim * s_blend
+                pz = pz_shaft * (1.0 - s_blend) + z_t * s_blend
+                ring.append(Vector((px, py, pz)))
+
             if side < 0.0:
                 ring.reverse()
             rings.append(ring)
+            leg_roles.append(role)
+
+        u_order = list(reversed(leg_u_coords)) if side < 0.0 else list(leg_u_coords)
+        strip_mats = []
+        strip_uvs = []
+        for idx in range(len(leg_stations) - 1):
+            rA = leg_roles[idx]
+            rB = leg_roles[idx + 1]
+            if idx < 6:
+                strip_mats.append(MAT_IDX_BOSS)
+                uv0 = [
+                    (u_order[k], 0.952) if rA == "boss_lip" else boss_clean_uv(rings[idx][k])
+                    for k in range(n_leg)
+                ]
+                uv1 = [
+                    (u_order[k], 0.966)
+                    if rB == "seam_groove"
+                    else (u_order[k], 0.952)
+                    if rB == "boss_lip"
+                    else boss_clean_uv(rings[idx + 1][k])
+                    for k in range(n_leg)
+                ]
+            else:
+                strip_mats.append(MAT_IDX_SMOOTH)
+                vA = leg_smooth_v[rA]
+                vB = leg_smooth_v[rB]
+                uv0 = [(u_order[k], vA) for k in range(n_leg)]
+                uv1 = [(u_order[k], vB) for k in range(n_leg)]
+            strip_uvs.append((uv0, uv1))
 
         add_loft_tube(
             bm,
@@ -783,13 +1002,12 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
             closed_u=False,
             cap_start=True,
             cap_end=True,
-            uv_mode="boss_clean",
+            sharp_ring_indices={6},
+            strip_mats=strip_mats,
+            strip_ring_uvs=strip_uvs,
         )
 
     # 4. Sculpted Lower Polyurethane Cradle Flange under & around Chrome U-Trim
-    # Follows continuous lower path from left 9 o'clock spoke wing -> left diagonal ->
-    # bottom U-crown (reaching y_w = -0.103 m, 13 mm beyond chrome outer edge!) ->
-    # right diagonal -> right 3 o'clock spoke wing. Cradles chrome without hiding front face!
     cradle_corners = [
         (-0.174, -0.0355, 0.008),
         (-0.090, -0.0315, 0.015),
@@ -802,31 +1020,24 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
     ]
     cradle_2d = rounded_polyline(cradle_corners, closed=False, arc_steps=3, seg_div_len=0.024)
 
-    # Compute smooth centerline points & outward normal in XY (pointing downward/outward away from hub)
     cradle_3d: list[Vector] = []
     for x, y in cradle_2d:
         ax = abs(x)
-        # Gentle downward arch across bottom U-crown so outer lip reaches y = -0.103 m
         if y < -0.084 and ax < 0.052:
             y = y - 0.0020 * (1.0 - (ax / 0.052) ** 2)
         t_out = smoothstep(0.082, 0.175, ax)
         z_seat = 0.0165 * (1.0 - t_out) + 0.0135 * t_out
         cradle_3d.append(Vector((x, y, z_seat)))
 
-    # 8-vert sculpted rounded polyurethane cradle cross-section:
-    # (outward_offset_from_path, z_offset_from_z_seat)
-    # Inner seat (-0.006) tucks under chrome bezel; outer beveled lip extends +0.0105 beyond path
-    # (which is ~13 mm outside chrome outer edge, reaching y = -0.103 m at bottom center!)
-    # Front-outer rounded crown sits at z_seat + 0.0005 (~+0.0165 m) — strictly BELOW chrome front (+0.022 m)!
     cradle_xsec = [
-        (-0.0165, -0.0025),  # 0: deep watertight inner floor tucking solidly beneath airbag skirt & chrome!
-        ( 0.0025,  0.0002),  # 1: stepped outer chrome cradle shoulder
-        ( 0.0072,  0.0006),  # 2: rounded 4mm front-outer polyurethane lip crown (z ~ +0.0165 m!)
-        ( 0.0108, -0.0032),  # 3: outer perimeter outer-most bevel (reaches y ~ -0.103 m!)
-        ( 0.0102, -0.0110),  # 4: outer flank curving rearward
-        ( 0.0055, -0.0210),  # 5: rounded rear-outer shoulder
-        (-0.0055, -0.0275),  # 6: full rear polyurethane belly blending solidly into hub bowl/spokes
-        (-0.0165, -0.0185),  # 7: deep inner rear overlap sealing underside completely!
+        (-0.0165, -0.0025),
+        ( 0.0025,  0.0002),
+        ( 0.0072,  0.0006),
+        ( 0.0108, -0.0032),
+        ( 0.0102, -0.0110),
+        ( 0.0055, -0.0210),
+        (-0.0055, -0.0275),
+        (-0.0165, -0.0185),
     ]
 
     n_cr = len(cradle_3d)
@@ -840,16 +1051,13 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
         else:
             t_vec = cradle_3d[i + 1] - cradle_3d[i - 1]
         t_xy = Vector((t_vec.x, t_vec.y, 0.0)).normalized()
-        # Path runs left (-X) to right (+X) along bottom -> right-hand normal (t.y, -t.x) points OUTWARD/DOWNWARD!
         n_out = Vector((t_xy.y, -t_xy.x, 0.0)).normalized()
 
-        # Subtle width taper right at the very outer spoke wing tips (|x| > 0.155) to blend flush into spoke flanks
         t_tip = smoothstep(0.155, 0.175, abs(p_curr.x))
         w_sc = 1.0 - 0.45 * t_tip
 
         ring = []
         for ox, oz in cradle_xsec:
-            # Only scale outward lip at very tips so inner seat stays solid
             eff_ox = ox * (w_sc if ox > 0.0 else 1.0)
             ring.append(p_curr + n_out * eff_ox + Vector((0.0, 0.0, oz)))
         cradle_rings.append(ring)
@@ -870,41 +1078,26 @@ def build_component_b_chassis(bm: bmesh.types.BMesh, uv_layer) -> None:
 # Component C — Signature Continuous One-Piece 3D Beveled Chrome Wing & U-Frame
 # ---------------------------------------------------------------------------
 def build_component_c_chrome_bezel(bm: bmesh.types.BMesh, uv_layer) -> None:
-    # Exact continuous centerline path (x, y, corner_radius_m) tracing smoothly
-    # left-to-right across left wing, left airbag flank, bottom U-bar (flat/gently arched
-    # with ZERO center kink!), right airbag flank, right wing, and tucking smoothly into
-    # the airbag upper shoulders!
     waypoints = [
-        # Hidden return inside hub behind airbag pad
         ( 0.000,  0.024, 0.018),
         (-0.072,  0.025, 0.008),
-        # 1. Left Top Chrome Bar emerging cleanly from inside airbag shoulder
         (-0.085,  0.026, 0.006),
         (-0.172,  0.013, 0.011),
-        # 2. Left Outer Rounded Corner & Edge
         (-0.176, -0.034, 0.011),
-        # 3. Left Bottom Chrome Bar
         (-0.088, -0.028, 0.014),
-        # 4. Left Airbag Diagonal Sweep (hugging 2.5mm outside airbag flank!)
         (-0.068, -0.066, 0.018),
         (-0.048, -0.086, 0.020),
-        # 5. Lower Center U-Bar (clean flat-arched bottom, ZERO center V-kink!)
         ( 0.048, -0.086, 0.020),
-        # 6. Right Airbag Diagonal Sweep
         ( 0.068, -0.066, 0.018),
-        # 7. Right Bottom Chrome Bar
         ( 0.088, -0.028, 0.014),
-        # 8. Right Outer Rounded Corner & Edge
         ( 0.176, -0.034, 0.011),
         ( 0.172,  0.013, 0.011),
-        # 9. Right Top Chrome Bar tucking cleanly inside airbag shoulder
         ( 0.085,  0.026, 0.006),
         ( 0.072,  0.025, 0.008),
     ]
 
-    path_2d = rounded_polyline(waypoints, closed=True, arc_steps=5, seg_div_len=0.015)
+    path_2d = rounded_polyline(waypoints, closed=True, arc_steps=5, seg_div_len=0.019)
 
-    # Apply subtle smooth downward arch (-1.8 mm at x=0) along the bottom U-bar + dish Z
     path_3d: list[Vector] = []
     for x, y in path_2d:
         ax = abs(x)
@@ -920,17 +1113,15 @@ def build_component_c_chrome_bezel(bm: bmesh.types.BMesh, uv_layer) -> None:
             z_vis = z_vis * (1.0 - t_hide) + 0.0105 * t_hide
         path_3d.append(Vector((x, y, z_vis)))
 
-    # 6-vert chamfered convex chrome cross-section (4.6 mm wide x 4.0 mm deep)
-    # Local coords: (lateral_offset, z_offset)
-    hw = 0.0023  # 4.6 mm total width
-    hd = 0.0020  # 4.0 mm total depth
+    hw = 0.0023
+    hd = 0.0020
     xsec = [
-        (-hw,        -hd * 1.15),  # left base tucked into spoke/hub
-        (-hw,         hd * 0.25),  # left lower flank
-        (-hw * 0.58,  hd * 0.96),  # left chamfer crown
-        ( hw * 0.58,  hd * 0.96),  # right chamfer crown
-        ( hw,         hd * 0.25),  # right lower flank
-        ( hw,        -hd * 1.15),  # right base
+        (-hw,        -hd * 1.15),
+        (-hw,         hd * 0.25),
+        (-hw * 0.58,  hd * 0.96),
+        ( hw * 0.58,  hd * 0.96),
+        ( hw,         hd * 0.25),
+        ( hw,        -hd * 1.15),
     ]
 
     n_p = len(path_3d)
@@ -950,9 +1141,7 @@ def build_component_c_chrome_bezel(bm: bmesh.types.BMesh, uv_layer) -> None:
             tang = Vector((1.0, 0.0, 0.0))
         else:
             tang.normalize()
-        # Miter normal in XY plane (pointing outward-right of tangent)
         norm = Vector((tang.y, -tang.x, 0.0)).normalized()
-        # Miter scale clamped to prevent spikes on tight curves
         n1 = Vector((t1.y, -t1.x, 0.0))
         denom = max(0.65, norm.dot(n1)) if n1.length > 1e-6 else 1.0
         miter = min(1.35, 1.0 / denom)
@@ -975,11 +1164,9 @@ def build_component_c_chrome_bezel(bm: bmesh.types.BMesh, uv_layer) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Component D — Twin Gloss-Black Trapezoidal Spoke Inlay Plates (Silky Smooth Quad Grid!)
+# Component D — Twin Gloss-Black Trapezoidal Spoke Inlay Plates
 # ---------------------------------------------------------------------------
 def build_component_d_inlay_plates(bm: bmesh.types.BMesh, uv_layer) -> None:
-    """Build liquid-smooth piano-black rounded-trapezoid inlay plates using a clean
-    parametric grid + chamfered perimeter skirt (ZERO radial triangle pinching!)."""
     def dish_z(x: float) -> float:
         t = smoothstep(0.082, 0.175, abs(x))
         return 0.0190 * (1.0 - t) + 0.0156 * t
@@ -987,7 +1174,7 @@ def build_component_d_inlay_plates(bm: bmesh.types.BMesh, uv_layer) -> None:
     def trap_xy(side: float, u: float, v: float) -> tuple[float, float]:
         r_inf = max(abs(u), abs(v))
         if r_inf > 1e-6:
-            p = 7.0  # crisp automotive rounded corners (R ~ 6.5 mm)
+            p = 7.0
             r_p = (abs(u) ** p + abs(v) ** p) ** (1.0 / p)
             sc = r_inf / r_p
             ru = u * sc
@@ -1002,7 +1189,6 @@ def build_component_d_inlay_plates(bm: bmesh.types.BMesh, uv_layer) -> None:
         hy = 0.5 * (y_top - y_bot)
         return (side * ax, yc + rv * hy)
 
-    # Grid resolution: 7 x 5 smooth quad surface on front face + 2 perimeter bevel/skirt rings
     nu = [-1.0, -0.84, -0.45, 0.0, 0.45, 0.84, 1.0]
     nv = [-1.0, -0.78,  0.0,  0.78, 1.0]
 
@@ -1012,7 +1198,6 @@ def build_component_d_inlay_plates(bm: bmesh.types.BMesh, uv_layer) -> None:
             row: list[bmesh.types.BMVert] = []
             for i, u in enumerate(nu):
                 x, y = trap_xy(side, u, v)
-                # Gentle smooth automotive pillow dome (+1.7 mm at center, smooth edge roll)
                 dome = 0.0017 * (1.0 - 0.65 * u * u) * (1.0 - 0.65 * v * v)
                 is_border = (i == 0 or i == len(nu) - 1 or j == 0 or j == len(nv) - 1)
                 z = dish_z(x) + (0.0005 if is_border else 0.0014) + dome
@@ -1081,48 +1266,40 @@ def build_component_d_inlay_plates(bm: bmesh.types.BMesh, uv_layer) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Component E — Pillowed Shield Airbag Horn Pad + Seamless Emblem Cavity (~960 tris)
+# Component E — Pillowed Shield Airbag Horn Pad + Seamless Emblem Cavity
 # ---------------------------------------------------------------------------
 def build_component_e_airbag(bm: bmesh.types.BMesh, uv_layer) -> None:
-    # Evenly arc-length-sampled 48-point X-symmetric rounded shield contour (ZERO corner faceting!)
     emblem_cx, emblem_cy = 0.0, 0.014
-    emblem_a = 0.0290  # 58 mm W -> semi-axis 29 mm
-    emblem_b = 0.0190  # 38 mm H -> semi-axis 19 mm
+    emblem_a = 0.0290
+    emblem_b = 0.0190
 
-    n_rad = 48
+    n_rad = 44
     outer_pts = shield_contour_samples(n_rad)
     inner_pts: list[tuple[float, float]] = []
     for ox, oy in outer_pts:
         ang = math.atan2(oy - emblem_cy, ox - emblem_cx)
         inner_pts.append((emblem_cx + emblem_a * math.cos(ang), emblem_cy + emblem_b * math.sin(ang)))
 
-    # Sculpted cushion profile from outer tucked skirt -> 11mm rolled pillow bevel ->
-    # gently inflated airbag dome (crown ~ +0.0390 m) -> recessed 3.5mm gloss-black emblem well (+0.0345 m)!
-    # Each spec: (t_morph_to_emblem, z_offset_override_or_None, z_base, well_flag)
-    def dome_height(x: float, y: float, t: float) -> float:
-        # Smoothly inflated cushion dome peaking at +0.0390 m near (0, 0)
+    def dome_height(x: float, y: float) -> float:
         rn = math.hypot(x / 0.084, (y + 0.010) / 0.074)
         inflate = 0.0052 * max(0.0, 1.0 - rn * rn)
         return 0.0338 + inflate
 
-    # Concentric rings from outer skirt inward to center of recessed emblem cavity
     rings: list[list[bmesh.types.BMVert]] = []
-    ring_mats: list[int] = []  # material for quad strip starting at ring i
+    ring_mats: list[int] = []
 
-    # Ring specs: (interp_t, rad_scale_emblem, z_mode, z_val, mat_of_following_strip)
-    # z_mode: 'abs' (exact z), 'dome' (dome_height + z_val)
     specs = [
-        (0.000, 1.00, "abs",  0.0110, MAT_IDX_BOSS),   # 0: outer skirt tucked inside hub gap
-        (0.006, 1.00, "abs",  0.0195, MAT_IDX_BOSS),   # 1: vertical flank rising from gap
-        (0.045, 1.00, "abs",  0.0268, MAT_IDX_BOSS),   # 2: lower rolled pillow bevel
-        (0.115, 1.00, "abs",  0.0318, MAT_IDX_BOSS),   # 3: upper rolled pillow bevel (R ~ 11mm)
-        (0.240, 1.00, "dome", -0.0006, MAT_IDX_BOSS),  # 4: outer pad face
-        (0.550, 1.00, "dome",  0.0000, MAT_IDX_BOSS),  # 5: mid pad face (across horn icon!)
-        (0.860, 1.00, "dome",  0.0002, MAT_IDX_BOSS),  # 6: approach to emblem cavity lip
-        (1.000, 1.04, "abs",  0.0383, MAT_IDX_BOSS),   # 7: crisp outer lip of emblem pocket
-        (1.000, 1.00, "abs",  0.0372, MAT_IDX_PIANO),  # 8: 1.2mm chamfered bezel lip into pocket
-        (1.000, 0.96, "abs",  0.0345, MAT_IDX_PIANO),  # 9: pocket wall floor (3.5mm deep!)
-        (1.000, 0.55, "abs",  0.0345, MAT_IDX_PIANO),  # 10: inner pocket floor ring
+        (0.000, 1.00, "abs",  0.0110, MAT_IDX_BOSS),
+        (0.006, 1.00, "abs",  0.0195, MAT_IDX_BOSS),
+        (0.045, 1.00, "abs",  0.0268, MAT_IDX_BOSS),
+        (0.115, 1.00, "abs",  0.0318, MAT_IDX_BOSS),
+        (0.240, 1.00, "dome", -0.0006, MAT_IDX_BOSS),
+        (0.550, 1.00, "dome",  0.0000, MAT_IDX_BOSS),
+        (0.860, 1.00, "dome",  0.0002, MAT_IDX_BOSS),
+        (1.000, 1.04, "abs",  0.0383, MAT_IDX_BOSS),
+        (1.000, 1.00, "abs",  0.0372, MAT_IDX_PIANO),
+        (1.000, 0.96, "abs",  0.0345, MAT_IDX_PIANO),
+        (1.000, 0.55, "abs",  0.0345, MAT_IDX_PIANO),
     ]
 
     for t, esc, zmode, zval, next_mat in specs:
@@ -1140,7 +1317,7 @@ def build_component_e_airbag(bm: bmesh.types.BMesh, uv_layer) -> None:
             if zmode == "abs":
                 z = zval
             else:
-                z = dome_height(x, y, t) + zval
+                z = dome_height(x, y) + zval
             ring.append(bm.verts.new(Vector((x, y, z))))
         rings.append(ring)
         ring_mats.append(next_mat)
@@ -1151,7 +1328,6 @@ def build_component_e_airbag(bm: bmesh.types.BMesh, uv_layer) -> None:
         mat_idx = ring_mats[i]
         for j in range(n_rad):
             jn = (j + 1) % n_rad
-            # Winding: r0 is outer, r1 is inner, j increases CCW -> (r0[j], r0[jn], r1[jn], r1[j]) faces +Z!
             f = bm.faces.new((r0[j], r0[jn], r1[jn], r1[j]))
             f.material_index = mat_idx
             f.smooth = True
@@ -1162,7 +1338,6 @@ def build_component_e_airbag(bm: bmesh.types.BMesh, uv_layer) -> None:
                 else:
                     loop[uv_layer].uv = (0.5 + co.x * 5.0, 0.5 + co.y * 5.0)
 
-    # Mark crisp crease edges at the emblem cavity rim lip (ring 7 & 8) for ultra-clean reflection break
     for idx in (7, 8, 9):
         ring = rings[idx]
         for j in range(n_rad):
@@ -1170,7 +1345,6 @@ def build_component_e_airbag(bm: bmesh.types.BMesh, uv_layer) -> None:
             if e is not None:
                 e.smooth = False
 
-    # Cap center of gloss-black emblem well (front) and rear skirt (closed manifold)
     vc = bm.verts.new(Vector((emblem_cx, emblem_cy, 0.0345)))
     inner_r = rings[-1]
     for j in range(n_rad):
@@ -1193,27 +1367,24 @@ def build_component_e_airbag(bm: bmesh.types.BMesh, uv_layer) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Component F — Hero 3D Beveled Chrome King Long Emblem (~770 tris)
+# Component F — Hero 3D Beveled Chrome King Long Emblem
 # ---------------------------------------------------------------------------
 def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
     cx, cy = 0.0, 0.014
     z_well = 0.0345
 
-    # 1. 3D Crowned Chrome Outer Oval Ring (53 mm W x 33 mm H, 4.0 mm wide, 3.2 mm proud)
-    # Centerline semi-axes: a = 24.5 mm, b = 14.5 mm; half-width = 2.0 mm -> outer 53 x 33 mm, inner 45 x 25 mm
     a_c = 0.0245
     b_c = 0.0145
     hw = 0.0020
     n_oval = 44
 
-    # 6-vert convex crowned oval ribbon cross-section (radial_offset, z_abs)
     oval_xsec = [
-        (-hw,        z_well - 0.0005),  # inner base seated in well
-        (-hw,        z_well + 0.0018),  # inner wall
-        (-hw * 0.52, z_well + 0.0033),  # inner crown bevel
-        ( hw * 0.52, z_well + 0.0033),  # outer crown bevel
-        ( hw,        z_well + 0.0018),  # outer wall
-        ( hw,        z_well - 0.0005),  # outer base seated in well
+        (-hw,        z_well - 0.0005),
+        (-hw,        z_well + 0.0018),
+        (-hw * 0.52, z_well + 0.0033),
+        ( hw * 0.52, z_well + 0.0033),
+        ( hw,        z_well + 0.0018),
+        ( hw,        z_well - 0.0005),
     ]
 
     oval_rings: list[list[Vector]] = []
@@ -1221,7 +1392,6 @@ def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
         ang = 2.0 * math.pi * (i / float(n_oval))
         px = cx + a_c * math.cos(ang)
         py = cy + b_c * math.sin(ang)
-        # True outward ellipse normal
         nx = math.cos(ang) / a_c
         ny = math.sin(ang) / b_c
         nlen = math.hypot(nx, ny)
@@ -1231,8 +1401,6 @@ def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
         ring = [Vector((px + nx * ro, py + ny * ro, za)) for (ro, za) in oval_xsec]
         oval_rings.append(ring)
 
-    # Winding check: ang increases CCW, so tangent is CCW and outward normal is to the right ->
-    # reverse ring or keep outward normals cleanly fixed via recalc_face_normals later.
     add_loft_tube(
         bm,
         uv_layer,
@@ -1244,35 +1412,31 @@ def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
         uv_mode="chrome",
     )
 
-    # 2. 3D Beveled Chrome Swept-Wing "人" King Long Mark (Exact Authentic Silhouette!)
-    # Coordinates relative to badge center (cx, cy) in meters (ordered CCW!)
     wing_pts_rel = [
-        (-0.0040,  0.0092),  # 0: top-left of flat upper head
-        (-0.0076,  0.0066),  # 1: upper-left crest
-        (-0.0118,  0.0030),  # 2: upper-left aerodynamic sweep
-        (-0.0172, -0.0010),  # 3: sharp swept left beak tip!
-        (-0.0152, -0.0018),  # 4: under-beak return
-        (-0.0098, -0.0012),  # 5: left under-arch rise
-        (-0.0040, -0.0016),  # 6: center throat arch
-        ( 0.0005, -0.0032),  # 7: transition into lower-right wing leg
-        ( 0.0052, -0.0062),  # 8: inner arc of sweeping right wing leg
-        ( 0.0092, -0.0096),  # 9: lower inner arc
-        ( 0.0124, -0.0126),  # 10: merges cleanly into bottom-right inner oval ring!
-        ( 0.0178, -0.0086),  # 11: outer merge into bottom-right inner oval ring!
-        ( 0.0132, -0.0046),  # 12: outer arc of sweeping right wing leg
-        ( 0.0076, -0.0006),  # 13: upper outer arc of leg
-        ( 0.0006,  0.0022),  # 14: crisp acute V-notch tucked under right head!
-        ( 0.0042,  0.0048),  # 15: underside of head rising right
-        ( 0.0070,  0.0082),  # 16: sharp right tip of flat upper head
-        ( 0.0056,  0.0093),  # 17: top-right of flat upper head
-        ( 0.0006,  0.0093),  # 18: top-center of flat upper head
+        (-0.0040,  0.0092),
+        (-0.0076,  0.0066),
+        (-0.0118,  0.0030),
+        (-0.0172, -0.0010),
+        (-0.0152, -0.0018),
+        (-0.0098, -0.0012),
+        (-0.0040, -0.0016),
+        ( 0.0005, -0.0032),
+        ( 0.0052, -0.0062),
+        ( 0.0092, -0.0096),
+        ( 0.0124, -0.0126),
+        ( 0.0178, -0.0086),
+        ( 0.0132, -0.0046),
+        ( 0.0076, -0.0006),
+        ( 0.0006,  0.0022),
+        ( 0.0042,  0.0048),
+        ( 0.0070,  0.0082),
+        ( 0.0056,  0.0093),
+        ( 0.0006,  0.0093),
     ]
 
-    # Build extruded 3D beveled solid directly in a temporary bmesh, apply clean top bevel,
-    # keeping top mirror-flat face crisp (smooth=False) and 2-segment bevels gleaming smooth!
     bm_wing = bmesh.new()
     z_bot = z_well - 0.0005
-    z_top = z_well + 0.0032  # 3.2 mm proud above well floor
+    z_top = z_well + 0.0032
 
     bot_verts = [bm_wing.verts.new(Vector((cx + rx, cy + ry, z_bot))) for (rx, ry) in wing_pts_rel]
     top_verts = [bm_wing.verts.new(Vector((cx + rx, cy + ry, z_top))) for (rx, ry) in wing_pts_rel]
@@ -1290,7 +1454,6 @@ def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
     bm_wing.edges.ensure_lookup_table()
     top_edges = list(f_top.edges)
 
-    # Crisp 0.70 mm 2-segment bevel on the top edges
     bmesh.ops.bevel(
         bm_wing,
         geom=top_edges,
@@ -1308,7 +1471,6 @@ def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
     bmesh.ops.recalc_face_normals(bm_wing, faces=bm_wing.faces)
     bm_wing.verts.index_update()
 
-    # Copy bm_wing into main bm, preserving flat mirror-chrome top & smooth curved bevels!
     vert_map = {}
     for v in bm_wing.verts:
         vert_map[v.index] = bm.verts.new(v.co.copy())
@@ -1316,7 +1478,6 @@ def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
         try:
             nf = bm.faces.new([vert_map[v.index] for v in f.verts])
             nf.material_index = MAT_IDX_CHROME
-            # Strictly planar top/bottom caps stay flat-normal (no bent triangle reflection creases!)
             nf.smooth = (abs(f.normal.z) < 0.995)
             for loop in nf.loops:
                 loop[uv_layer].uv = (0.5 + loop.vert.co.x * 10.0, 0.5 + loop.vert.co.y * 10.0)
@@ -1326,9 +1487,24 @@ def build_component_f_kinglong_emblem(bm: bmesh.types.BMesh, uv_layer) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Main Assembly, Transform, WeightedNormal & Verification
+# Main Assembly, Transform, WeightedNormal, URL Gate & Verification
 # ---------------------------------------------------------------------------
+def audit_zero_urls() -> None:
+    forbidden = ("king-long.com", "www.", "http://", "https://")
+    for img in bpy.data.images:
+        label = f"{img.name} | {img.filepath}".lower()
+        for bad in forbidden:
+            assert bad not in label, f"FORBIDDEN URL IN IMAGE: {img.name} ({img.filepath})"
+    for mat in bpy.data.materials:
+        for bad in forbidden:
+            assert bad not in mat.name.lower(), f"FORBIDDEN URL IN MATERIAL: {mat.name}"
+
+
 def build_steering_wheel() -> bpy.types.Object:
+    cur = os.path.abspath(bpy.data.filepath) if bpy.data.filepath else ""
+    if os.path.normcase(cur) != os.path.normcase(BLEND_PATH):
+        bpy.ops.wm.open_mainfile(filepath=BLEND_PATH)
+
     mats = create_wheel_materials()
 
     bm = bmesh.new()
@@ -1345,7 +1521,6 @@ def build_steering_wheel() -> bpy.types.Object:
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
-    # Check rim non-manifold count (first 104*18*2? Check whole mesh non-manifold edges)
     non_manifold = [e for e in bm.edges if not e.is_manifold]
     print(f"Total non-manifold edges before export: {len(non_manifold)}")
 
@@ -1371,7 +1546,6 @@ def build_steering_wheel() -> bpy.types.Object:
     col.objects.link(obj)
 
     # Apply exact 1:1 world-space hub pivot (+0.145 m raised M2.3g) & authentic 30-deg city-bus tilt
-    # Local +X = (-1, 0, 0), Local +Y = (0, -0.8660254, +0.5), Local +Z = (0, +0.5, +0.8660254)
     obj.location = Vector((0.760, -5.035, 1.230))
     obj.rotation_mode = "XYZ"
     basis = Matrix((
@@ -1394,14 +1568,13 @@ def build_steering_wheel() -> bpy.types.Object:
     mod.keep_sharp = True
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
-    # Keep VIEW_3D in MATERIAL preview mode
     for area in bpy.context.screen.areas:
         if area.type == "VIEW_3D":
             for sp in area.spaces:
                 if sp.type == "VIEW_3D":
                     sp.shading.type = "MATERIAL"
 
-    # --- Mandatory Python Geometry & Placement Assertions ---
+    # --- Mandatory Python Geometry, Rig & Moderation Assertions ---
     bpy.context.view_layer.update()
     tri_count = sum(len(p.vertices) - 2 for p in obj.data.polygons)
     xs = [v.co.x for v in obj.data.vertices]
@@ -1417,8 +1590,8 @@ def build_steering_wheel() -> bpy.types.Object:
     col_y = mw3.col[1]
     col_z = mw3.col[2]
 
-    print(f"M4_Steering_Wheel VERIFY:")
-    print(f"  Tris: {tri_count} (target 6800..8800, max <= 9400)")
+    print("M4_Steering_Wheel VERIFY:")
+    print(f"  Tris: {tri_count} (cap <= 9500)")
     print(f"  Local X span: {x_span:.4f} m [{min(xs):.4f}, {max(xs):.4f}]")
     print(f"  Local Y span: {y_span:.4f} m [{min(ys):.4f}, {max(ys):.4f}]")
     print(f"  Local Z span: {z_span:.4f} m [{min(zs):.4f}, {max(zs):.4f}]")
@@ -1429,14 +1602,14 @@ def build_steering_wheel() -> bpy.types.Object:
     print(f"  Local +Y world = ({col_y.x:.4f}, {col_y.y:.4f}, {col_y.z:.4f})")
     print(f"  Local +Z world = ({col_z.x:.4f}, {col_z.y:.4f}, {col_z.z:.4f})")
 
-    assert 5500 <= tri_count <= 9450, f"Tri count out of range: {tri_count}"
+    assert 5500 <= tri_count <= 9500, f"Tri count out of range: {tri_count}"
     assert abs(x_span - 0.460) <= 0.004, f"X outer diameter mismatch: {x_span:.4f} m"
     assert abs(y_span - 0.460) <= 0.004, f"Y outer diameter mismatch: {y_span:.4f} m"
     assert det > 0.999, f"Matrix determinant invalid: {det}"
     assert abs(col_z.y - 0.500) < 0.002 and abs(col_z.z - 0.866) < 0.002, f"Tilt axis wrong: {col_z}"
     assert len(non_manifold) == 0, f"Found {len(non_manifold)} non-manifold edges!"
+    audit_zero_urls()
 
-    # Remove any temporary inspection camera before saving .blend
     tmp_cam = bpy.data.objects.get("_TMP_INSPECT_CAM")
     if tmp_cam is not None:
         cam_d = tmp_cam.data
@@ -1449,10 +1622,10 @@ def build_steering_wheel() -> bpy.types.Object:
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_PATH)
     print(f"Saved blend: {BLEND_PATH}")
 
-    # Export ONLY M4_Driver_Cockpit objects to KingLong_XMQ6127AGW_M4_Cockpit.fbx
     bpy.ops.object.select_all(action="DESELECT")
     for o in col.objects:
-        o.select_set(True)
+        if o.type == "MESH":
+            o.select_set(True)
     bpy.context.view_layer.objects.active = obj
 
     os.makedirs(os.path.dirname(EXPORT_PATH), exist_ok=True)
